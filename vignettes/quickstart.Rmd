@@ -563,9 +563,10 @@ When `run_glm_pipeline()` starts, it validates the engine choices and logs the r
 # Run the Pipeline
 
 Complete the [compute environment setup](#configure-the-compute-environment)
-before submitting. `run_glm_pipeline()` stops if a setup command fails or
-required software is unavailable. The initial finalization job repeats the
-checks in the job environment and verifies SPM initialization when selected.
+before submitting. `run_glm_pipeline()` warns if the submission host cannot load
+the configured software and continues with submission. On every run, including
+reruns of finalized analyses, the first job checks the execution environment and
+initializes SPM when selected. Model fitting requires that job to succeed.
 
 Submit the full selected analysis with:
 
@@ -663,7 +664,7 @@ latest_batch <- batch_dirs[which.max(file.info(batch_dirs)$mtime)]
 latest_batch
 ```
 
-Load the batch's saved pipeline object. Each populated table is named for the engine that produced the fit:
+The first job reads the submission snapshot, `run_pipeline_input.RData`, and writes `run_pipeline_cache.RData` after its checks succeed. Load the cache to inspect the tables for each engine:
 
 ```{r, eval=FALSE}
 load(file.path(latest_batch, "run_pipeline_cache.RData"))

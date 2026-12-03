@@ -1,0 +1,19 @@
+#!/bin/bash
+#SBATCH --job-name=<%= job.name %>
+#SBATCH --output=<%= fs::path_expand(log.file) %>
+#SBATCH --error=<%= fs::path_expand(log.file) %>
+#SBATCH --time=<%= ceiling(resources$walltime / 60) %>
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=<%= resources$ncpus %>
+#SBATCH --mem-per-cpu=<%= resources$memory %>
+<% if (!is.null(resources$partition)) cat("#SBATCH --partition=", resources$partition, "\n", sep = "") %>
+<% if (array.jobs) cat(sprintf("#SBATCH --array=1-%i\n", nrow(jobs))) %>
+<% if (length(resources$sched_args)) writeLines(paste("#SBATCH", resources$sched_args)) %>
+
+set -e
+export DEBUGME=<%= shQuote(Sys.getenv("DEBUGME")) %>
+<%= sprintf("export OMP_NUM_THREADS=%i", resources$omp.threads) %>
+<%= sprintf("export OPENBLAS_NUM_THREADS=%i", resources$blas.threads) %>
+<%= sprintf("export MKL_NUM_THREADS=%i", resources$blas.threads) %>
+<% if (length(resources$compute_environment)) writeLines(resources$compute_environment) %>
+Rscript -e 'batchtools::doJobCollection("<%= uri %>")'

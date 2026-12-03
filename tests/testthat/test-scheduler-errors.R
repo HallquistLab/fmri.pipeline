@@ -65,12 +65,19 @@ test_that("successful submission preserves the job id and command metadata", {
 })
 
 test_that("local submission uses Bash for scripts with a Bash shebang", {
-  script <- file.path(withr::local_tempdir(), "batch job.sh")
-  local_mocked_bindings(system = function(...) 0L, .package = "fmri.pipeline")
-
-  writeLines(c("#!/bin/bash", "exit 0"), script)
+  skip_on_os("windows")
+  dir <- withr::local_tempdir()
+  script <- file.path(dir, "batch job.sh")
+  output <- file.path(dir, "result")
+  writeLines(c("#!/usr/bin/env bash", "values=(ok)",
+    paste('printf "%s %s\\n" "${values[0]}" "$#" >', shQuote(output))), script)
   result <- cluster_job_submit(script, scheduler = "local", echo = FALSE)
-  expect_identical(trimws(attr(result, "cmd")), paste("bash", shQuote(script)))
+  expect_match(as.character(result), "^[0-9]+$")
+  for (i in seq_len(100)) {
+    if (file.exists(output) && file.size(output) > 0) break
+    Sys.sleep(0.02)
+  }
+  expect_identical(readLines(output), "ok 0")
 
   writeLines(c("#!/bin/sh", "exit 0"), script)
   result <- cluster_job_submit(script, scheduler = "local", echo = FALSE)

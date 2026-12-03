@@ -18,8 +18,9 @@
 #'   precedence over the model's \code{execution_backend} and \code{producer_backend}.
 #' @param run_fwe run configured FWE correction after the selected L3 models finish.
 #' @details R and the selected GLM engines must be available after running the commands
-#'   configured with \code{\link{setup_compute_environment}}. The pipeline validates
-#'   these requirements before submitting jobs.
+#'   configured with \code{\link{setup_compute_environment}}. A preliminary check warns about missing
+#'   software on the submission host. The first job enforces the requirements in
+#'   the execution environment on every run.
 #' @seealso \code{\link{setup_glm_pipeline}}, \code{vignette("glm-engines", package = "fmri.pipeline")}
 #' @importFrom checkmate assert_string assert_class assert_subset assert_integerish
 #' @importFrom stats setNames
@@ -207,7 +208,14 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   validate_pipeline_fwe(gpa, fwe_specs, automatic = TRUE)
 
   selected_l3_models <- as.character(model_list$l3_model_names)
-  validate_pipeline_compute_environment(gpa, l3_model_names = selected_l3_models, initialize_spm = FALSE)
+  tryCatch(
+    validate_pipeline_compute_environment(gpa, l3_model_names = selected_l3_models, initialize_spm = FALSE),
+    error = function(e) warning(
+      "Preliminary compute environment check on the submission host: ", conditionMessage(e),
+      "\nSubmission will continue. The first job checks the environment used to run the models.",
+      call. = FALSE
+    )
+  )
 
   batch_id <- uuid::UUIDgenerate()
   if (is.null(gpa$batch_run)) gpa$batch_run <- list()
@@ -227,26 +235,24 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   gpa$batch_run$l3_model_names <- selected_l3_models
   gpa$output_locations$active_batch_directory <- batch_directory
   gpa_cache <- file.path(batch_directory, "run_pipeline_cache.RData")
-  save(gpa, file=gpa_cache)
+  submission_cache <- file.path(batch_directory, "run_pipeline_input.RData")
+  save(gpa, file = submission_cache)
 
   # batch job to finalize pipeline configuration
-  f_batch <- R_batch_job$new(
+  job_template <- R_batch_job$new(
     job_name = "finalize_configuration", batch_directory = batch_directory, scheduler = gpa$scheduler,
     input_rdata_file = gpa_cache, output_rdata_file = gpa_cache,
     n_nodes = 1, n_cpus = 1, wall_time = gpa$parallel$finalize_time,
     mem_total = "16G",
-    r_code = "gpa <- finalize_pipeline_configuration(gpa)", r_packages = "fmri.pipeline",
+    r_code = "gpa <- fmri.pipeline:::finalize_glm_configuration(gpa, in_job = TRUE)", r_packages = "fmri.pipeline",
     batch_code = c("set -e", get_compute_environment(gpa, c("r", execution_backend_names))),
     scheduler_options = gpa$parallel$sched_args,
     sqlite_db = gpa$output_locations$sqlite_db
   )
 
-  if (is.null(gpa$finalize_complete) || isFALSE(gpa$finalize_complete)) {
-    lg$info("finalize_pipeline_configuration has not been run on this object. We will start with this step.")
-    run_finalize <- TRUE
-  } else {
-    run_finalize <- FALSE
-  }
+  # Only the validated snapshot is available to downstream jobs.
+  f_batch <- job_template$copy()
+  f_batch$input_rdata_file <- submission_cache
 
   # initialize batch sequence elements as NULL so that they are ignored in R_batch_sequence if not used
   l1_setup_batch <- split_cache_batch <- NULL
@@ -295,7 +301,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
 
   if (!is.null(model_list$l1_model_names)) {
     # batch job for setting up l1 models -- calls setup_l1_models to create relevant FSFs
-    l1_setup_batch <- f_batch$copy(
+    l1_setup_batch <- job_template$copy(
       job_name = "setup_l1", n_cpus = gpa$parallel$l1_setup_cores,
       wall_time = gpa$parallel$l1_setup_time, mem_total = gpa$parallel$l1_setup_memgb,
       r_code = sprintf(
@@ -306,7 +312,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
     l1_setup_batch$depends_on_parents <- "finalize_configuration"
 
     if (length(execution_backend_names) > 0L) {
-      split_cache_batch <- f_batch$copy(
+      split_cache_batch <- job_template$copy(
         job_name = "split_backend_caches", n_cpus = 1,
         wall_time = "0:10:00",
         r_code = c(
@@ -357,7 +363,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
         next
       }
 
-      l1_exec <- f_batch$copy(
+      l1_exec <- job_template$copy(
         job_name = paste0("run_l1_", backend_name), n_cpus = 1,
         wall_time = backend_l1_exec_time(backend_name),
         r_code = c(
@@ -389,7 +395,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   # If L1 is skipped but later levels will run, split the shared cache for each backend.
   if (isFALSE(run_l1) && is.null(split_cache_batch) && length(execution_backend_names) > 0L &&
       (!is.null(model_list$l2_model_names) || !is.null(model_list$l3_model_names))) {
-    split_cache_batch <- f_batch$copy(
+    split_cache_batch <- job_template$copy(
       job_name = "split_backend_caches", n_cpus = 1,
       wall_time = "0:10:00",
       r_code = c(
@@ -409,7 +415,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
         "}"
       )
     )
-    split_cache_batch$depends_on_parents <- if (isTRUE(run_finalize)) "finalize_configuration" else NULL
+    split_cache_batch$depends_on_parents <- "finalize_configuration"
   }
 
 
@@ -456,7 +462,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
 
       l2_model_subset <- l2_models_by_backend[[backend_name]] %||% model_list$l2_model_names
 
-      l2_batch <- f_batch$copy(
+      l2_batch <- job_template$copy(
         job_name = paste0("setup_run_l2_", backend_name), n_cpus = gpa$parallel$l2_setup_cores,
         wall_time = gpa$parallel$l2_setup_run_time,
         r_code = c(
@@ -477,10 +483,8 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
         l2_batch$depends_on_parents <- paste0("run_l1_", backend_name)
       } else if (!is.null(split_cache_batch)) {
         l2_batch$depends_on_parents <- "split_backend_caches"
-      } else if (isTRUE(run_finalize)) {
-        l2_batch$depends_on_parents <- "finalize_configuration"
       } else {
-        l2_batch$depends_on_parents <- NULL
+        l2_batch$depends_on_parents <- "finalize_configuration"
       }
       l2_batch$wait_for_children <- TRUE # need to wait for l2 jobs to complete before moving to l3
       if (!is.null(backend_cache_map[[backend_name]])) {
@@ -522,7 +526,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
       if (length(sync_lines) == 0L) next
 
       job_name <- paste0("sync_l", producer_level, "_backend_caches")
-      sync_job <- f_batch$copy(
+      sync_job <- job_template$copy(
         job_name = job_name,
         n_cpus = 1,
         wall_time = "0:10:00",
@@ -537,10 +541,8 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
             "split_backend_caches"
           } else if (!is.null(l1_setup_batch)) {
             "setup_l1"
-          } else if (isTRUE(run_finalize)) {
-            "finalize_configuration"
           } else {
-            NA_character_
+            "finalize_configuration"
           }
         }, character(1)))
         parent_jobs <- parent_jobs[!is.na(parent_jobs) & nzchar(parent_jobs)]
@@ -575,10 +577,8 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
         "split_backend_caches"
       } else if (!is.null(l1_setup_batch)) {
         "setup_l1"
-      } else if (isTRUE(run_finalize)) {
-        "finalize_configuration"
       } else {
-        NULL
+        "finalize_configuration"
       }
 
       producer_reqs <- if (nrow(l3_requirement_df) > 0L) {
@@ -595,7 +595,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
         )
       }
 
-      l3_exec <- f_batch$copy(
+      l3_exec <- job_template$copy(
         job_name = paste0("setup_run_l3_", backend_name), n_cpus = gpa$parallel$l2_setup_cores,
         wall_time = gpa$parallel$l3_setup_run_time,
         r_code = c(
@@ -682,7 +682,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
     cleanup_code <- c(cleanup_code, "gpa <- cleanup_glm_pipeline(gpa)")
   }
 
-  cleanup_batch <- f_batch$copy(
+  cleanup_batch <- job_template$copy(
     job_name = "cleanup_glm", n_cpus = 1,
     wall_time = "30:00", # 30 minutes should be plenty
     r_code = cleanup_code
@@ -695,14 +695,14 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   } else if (length(l1_execute_batches) > 0L) {
     cleanup_batch$depends_on_parents <- vapply(l1_execute_batches, function(x) x$job_name, character(1))
   } else {
-    cleanup_batch$depends_on_parents <- if (isTRUE(run_finalize)) "finalize_configuration" else NULL
+    cleanup_batch$depends_on_parents <- "finalize_configuration"
   }
   
   run_cleanup <- TRUE # always TRUE for now
 
   fwe_batch <- NULL
   if (length(fwe_specs)) {
-    fwe_batch <- f_batch$copy(
+    fwe_batch <- job_template$copy(
       job_name = "run_fwe", n_cpus = 1,
       wall_time = gpa$parallel$fwe_time %||% "1-00:00:00",
       r_code = c(
@@ -724,31 +724,17 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
     fwe_batch$all_children_successful <- FALSE
   }
 
-  if (isTRUE(run_finalize)) {
-    glm_batch <- R_batch_sequence$new(
-      joblist = c(
-        list(f_batch, l1_setup_batch, split_cache_batch),
-        l1_execute_batches,
-        l2_execute_batches,
-        sync_backend_caches_batches,
-        l3_execute_batches,
-        list(cleanup_batch, fwe_batch)
-      ),
-      sequence_id = batch_id
-    )
-  } else {
-    glm_batch <- R_batch_sequence$new(
-      joblist = c(
-        list(l1_setup_batch, split_cache_batch),
-        l1_execute_batches,
-        l2_execute_batches,
-        sync_backend_caches_batches,
-        l3_execute_batches,
-        list(cleanup_batch, fwe_batch)
-      ),
-      sequence_id = batch_id
-    )
-  }
+  glm_batch <- R_batch_sequence$new(
+    joblist = c(
+      list(f_batch, l1_setup_batch, split_cache_batch),
+      l1_execute_batches,
+      l2_execute_batches,
+      sync_backend_caches_batches,
+      l3_execute_batches,
+      list(cleanup_batch, fwe_batch)
+    ),
+    sequence_id = batch_id
+  )
   glm_batch$submit()
   
   l1_exec_flags <- if (length(l1_execute_batches) > 0L) {
@@ -764,7 +750,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
 
   job_sequence <- c(
     list(
-      finalize = run_finalize,
+      finalize = TRUE,
       l1 = run_l1,
       split_backend_caches = !is.null(split_cache_batch),
       l2 = run_l2,

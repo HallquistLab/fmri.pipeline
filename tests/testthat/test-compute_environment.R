@@ -99,6 +99,13 @@ test_that("SPM checks support an absolute launcher and require an installation p
   file.create(file.path(spm_path, "spm.m"))
   gpa$glm_settings$spm$spm_path <- spm_path
   expect_true(test_spm_compute_environment(gpa))
+  model <- structure(list(contrasts = matrix(1, dimnames = list("A", "trial.A"))),
+    class = c("l1_model_spec", "list"))
+  commands <- list(
+    generate_spm_contrasts(bin_dir, matlab_cmd = matlab_cmd),
+    generate_spm_contrasts_from_model(bin_dir, model, matlab_cmd = matlab_cmd)
+  )
+  for (cmd in commands) expect_identical(system(cmd$extract_cmd), 0L)
   make_fake_executable(bin_dir, "MATLAB launcher", "echo 'failed to initialize' >&2; exit 1")
   expect_true(test_spm_compute_environment(gpa, initialize = FALSE))
   expect_error(test_spm_compute_environment(gpa), "failed to initialize")

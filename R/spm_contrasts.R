@@ -13,7 +13,7 @@
 #' @author Michael Hallquist
 #' @export
 generate_spm_contrasts <- function(output_dir, condition_contrasts=TRUE, unit_contrasts=TRUE, effects_of_interest_F=TRUE,
-                                   spm_path="/gpfs/group/mnh5174/default/lab_resources/spm12", execute=FALSE,
+                                   spm_path=NULL, execute=FALSE,
                                    matlab_cmd="matlab", matlab_args="-batch") {
 
   if (missing(output_dir)) { stop("No output_dir provided. This must be the folder containing the SPM.mat file") }
@@ -49,7 +49,7 @@ generate_spm_contrasts <- function(output_dir, condition_contrasts=TRUE, unit_co
 
   matlab_expression <- paste0("try; run('", gsub("'", "''", mtmp, fixed = TRUE),
     "'); catch ME; disp(getReport(ME,'extended')); exit(1); end; exit(0);")
-  extract_cmd <- paste(matlab_cmd, matlab_args, shQuote(matlab_expression))
+  extract_cmd <- paste(shQuote(matlab_cmd), matlab_args, shQuote(matlab_expression))
   if (execute) {
     if (system(extract_cmd) != 0L) stop("SPM design extraction failed.")
   }
@@ -92,7 +92,7 @@ generate_spm_contrasts <- function(output_dir, condition_contrasts=TRUE, unit_co
 #' 
 #' @export
 generate_spm_contrasts_from_model <- function(output_dir, mobj,
-                                              spm_path="/gpfs/group/mnh5174/default/lab_resources/spm12",
+                                              spm_path=NULL,
                                               execute=FALSE, matlab_cmd="matlab", matlab_args="-batch",
                                               average_across_runs=TRUE,
                                               projection_interaction_terms=character(0),
@@ -168,7 +168,7 @@ generate_spm_contrasts_from_model <- function(output_dir, mobj,
 
   matlab_expression <- paste0("try; run('", gsub("'", "''", mtmp, fixed = TRUE),
     "'); catch ME; disp(getReport(ME,'extended')); exit(1); end; exit(0);")
-  extract_cmd <- paste(matlab_cmd, matlab_args, shQuote(matlab_expression))
+  extract_cmd <- paste(shQuote(matlab_cmd), matlab_args, shQuote(matlab_expression))
 
   setup_script <- system.file("Rscript", "setup_spm_contrasts_from_model.R", package="fmri.pipeline")
   stopifnot(file.exists(setup_script))

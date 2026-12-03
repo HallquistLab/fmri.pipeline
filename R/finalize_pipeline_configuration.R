@@ -12,19 +12,28 @@
 #' @importFrom RSQLite SQLite
 #' @export
 finalize_pipeline_configuration <- function(gpa, refinalize = FALSE) {
+  finalize_glm_configuration(gpa, refinalize)
+}
+
+finalize_glm_configuration <- function(gpa, refinalize = FALSE, in_job = FALSE) {
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
   checkmate::assert_logical(refinalize, len = 1L)
   lg <- lgr::get_logger("glm_pipeline/setup_glm_pipeline")
   lg$set_threshold(gpa$lgr_threshold)
 
-  if (isTRUE(gpa$finalize_complete) && isFALSE(refinalize)) {
+  finalized <- isTRUE(gpa$finalize_complete) && !refinalize
+  if (finalized && !in_job) {
     lg$debug("In finalize_pipeline_configuration, finalization of gpa already complete. Returning object unchanged.")
     return(gpa)
   }
 
   # final checks on compute environment now that we're running inside the compute environment
   if (is.null(gpa$glm_software)) gpa$glm_software <- "fsl"
-  validate_pipeline_compute_environment(gpa, l3_model_names = gpa$batch_run$l3_model_names)
+  runtime <- gpa
+  # The job shell has already run these commands before starting R.
+  if (in_job) runtime$parallel$compute_environment <- NULL
+  validate_pipeline_compute_environment(runtime, l3_model_names = gpa$batch_run$l3_model_names)
+  if (finalized) return(gpa)
 
   lg$debug("In finalize_pipeline_configuration, opening SQLite connection to: %s", gpa$output_locations$sqlite_db)
   sqlite_con <- DBI::dbConnect(RSQLite::SQLite(), gpa$output_locations$sqlite_db)

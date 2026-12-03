@@ -670,8 +670,8 @@ spm_matlab_to_string <- function(x) {
 #' @param adjust_F_index index of F-test in SPM.mat to adjust for all effects of interest
 #' @param contrast_index index of t-test contrast in SPM.mat that is of interest
 #' @param ncores number of cores to use in a parallel approach; function parallelizes over \code{l1spmdirs}
-#' @param spm_path path to spm12 installation; added to MATLAB path at runtime
-#' @param matlab_path location of MATLAB binary; used with matlabr for run_matlab_code()
+#' @param spm_path Optional SPM installation directory. Defaults to the SPM installation on the MATLAB path.
+#' @param matlab_path Optional MATLAB binary directory for matlabr. By default matlabr uses MATLAB from PATH or its configured matlab.path option.
 #' 
 #' @importFrom doParallel registerDoParallel
 #' @importFrom foreach registerDoSEQ foreach %dopar%
@@ -685,8 +685,8 @@ spm_matlab_to_string <- function(x) {
 #' 
 spm_extract_anatomical_rois <- function(l1spmdirs, masks, threshold=0.2, threshdesc='none', session=1, extent=0,
                                         adjust_F_index=1, contrast_index=NULL, ncores=1,
-                                        spm_path="/gpfs/group/mnh5174/default/lab_resources/spm12",
-                                        matlab_path="/opt/aci/sw/matlab/R2017b/bin") {
+                                        spm_path=NULL,
+                                        matlab_path=getOption("matlab.path")) {
   
   if (missing(l1spmdirs)) { stop("Need to pass in a character vector of all level 1 directories containing SPM.mat files.") }
   stopifnot(all(dir.exists(l1spmdirs)))
@@ -695,17 +695,18 @@ spm_extract_anatomical_rois <- function(l1spmdirs, masks, threshold=0.2, threshd
     names(masks) <- sub("(\\.hdr|\\.nii|\\.img)(\\.gz)*$", "", basename(masks), perl=TRUE) #develop basic naming scheme
   }
 
-  stopifnot(dir.exists(spm_path))
-  stopifnot(dir.exists(matlab_path))
-
-  #set the matlab path for matlabr
-  options(matlab.path=matlab_path)
+  if (!is.null(spm_path)) checkmate::assert_directory_exists(spm_path)
+  if (!is.null(matlab_path)) {
+    checkmate::assert_directory_exists(matlab_path)
+    old_options <- options(matlab.path = matlab_path)
+    on.exit(options(old_options), add = TRUE)
+  }
 
   if (!have_matlab()) { stop("Unable to find MATLAB installation") }
   
   if (ncores > 1) {
     cl <- makeCluster(ncores)
-    on.exit(try(stopCluster(cl)))
+    on.exit(try(stopCluster(cl)), add = TRUE)
     registerDoParallel(cl)
   } else {
     registerDoSEQ()
@@ -734,12 +735,11 @@ spm_extract_anatomical_rois <- function(l1spmdirs, masks, threshold=0.2, threshd
   )
 
   #contains matlab scripts for extraction
-  matlab_scripts <- system.file("matlab", package = "dependlab")
-  stopifnot(dir.exists(matlab_scripts))
+  matlab_scripts <- system.file("matlab", package = "fmri.pipeline", mustWork = TRUE)
 
   res <- foreach(dd=iter(l1spmdirs), .packages="matlabr") %dopar% {
     #set the matlab path for matlabr in each worker
-    options(matlab.path=matlab_path)
+    if (!is.null(matlab_path)) options(matlab.path = matlab_path)
 
     m_string <- c(spm_preamble,
       paste0("addpath('", matlab_scripts, "');"),

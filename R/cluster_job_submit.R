@@ -158,8 +158,9 @@ cluster_job_submit <- function(script, scheduler="slurm", sched_args=NULL,
     cmd <- paste(env_variables, bin, shQuote(script))
     if (isTRUE(echo)) cat(cmd, "\n") # echo command to terminal
     # submit the job script and return the jobid by forking to background and returning PID
-    jobres <- system(paste(cmd, ">", sub_stdout, "2>", sub_stderr, "& echo $! >", sub_pid), wait = FALSE)
-    Sys.sleep(.05) #sometimes the pid file is not in place when file.exists executes -- add a bit of time to ensure that it reads
+    # Wait for the submitting shell to write the PID. The job itself runs in the background.
+    jobres <- system(paste(cmd, ">", shQuote(sub_stdout), "2>", shQuote(sub_stderr),
+      "& echo $! >", shQuote(sub_pid)))
     jobid <- if (file.exists(sub_pid)) scan(file = sub_pid, what = "char", sep = "\n", quiet = TRUE) else ""
   } else {
     cmd <- paste(scheduler, sched_args, script)

@@ -43,8 +43,9 @@ primary function for running a GLM analysis pipeline
 }
 \details{
 R and the selected GLM engines must be available after running the commands
-configured with \code{\link{setup_compute_environment}}. The pipeline validates
-these requirements before submitting jobs.
+configured with \code{\link{setup_compute_environment}}. A preliminary check warns about missing
+software on the submission host. The first job enforces the requirements in
+the execution environment on every run.
 }
 \seealso{
 \code{\link{setup_glm_pipeline}}, \code{vignette("glm-engines", package = "fmri.pipeline")}

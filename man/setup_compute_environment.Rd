@@ -27,8 +27,8 @@ same named list as \code{parallel$compute_environment} in
 every job. Use \code{r}, \code{fsl}, \code{afni}, and \code{spm} for
 software-specific commands. Leave entries empty if the software is already
 available to job shells. For SPM, also set the installation path in
-\code{gpa$glm_settings$spm$spm_path}. The pipeline checks the required
-software before submitting jobs.
+\code{gpa$glm_settings$spm$spm_path}. The pipeline warns about setup problems
+on the submission host and checks the required software in the first job.
 }
 \examples{
 \dontrun{
