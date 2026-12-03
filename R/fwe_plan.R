@@ -280,6 +280,7 @@ plan_fwe_correction <- function(
     method = spec$method$name,
     output_directory = output_directory,
     scheduler = resolve_fwe_scheduler(spec, gpa),
+    compute_environment = get_compute_environment(gpa, "r"),
     spec = spec,
     targets = targets,
     analyses = compiled$analyses,
@@ -304,7 +305,7 @@ validate_fwe_plan <- function(x, require_inputs = FALSE) {
     "spec", "targets", "analyses", "tasks", "artifacts"
   )
   missing <- setdiff(required, names(x))
-  unknown <- setdiff(names(x), required)
+  unknown <- setdiff(names(x), c(required, "compute_environment"))
   if (length(missing) > 0L) {
     stop("Missing FWE plan field(s): ", paste(missing, collapse = ", "), call. = FALSE)
   }
@@ -319,6 +320,7 @@ validate_fwe_plan <- function(x, require_inputs = FALSE) {
   checkmate::assert_string(x$method)
   checkmate::assert_string(x$output_directory)
   checkmate::assert_string(x$scheduler)
+  checkmate::assert_character(x$compute_environment, any.missing = FALSE, null.ok = TRUE)
   validate_fwe_spec(x$spec)
   if (!identical(x$name, x$spec$name)) {
     stop("FWE plan name does not match its specification.", call. = FALSE)

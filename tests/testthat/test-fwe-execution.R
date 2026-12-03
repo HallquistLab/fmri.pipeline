@@ -35,13 +35,13 @@ test_that("pTFCE commands retain structured arguments for local execution", {
   plan <- plan_fwe_correction(gpa, spec, source = "setup")
 
   commands <- build_fwe_commands(
-    plan$spec$method, plan, plan$tasks, worker_script = worker
+    plan$spec$method, plan, plan$tasks, worker_script = worker, scheduler = "local"
   )
 
   expect_identical(commands$executable, rscript_executable())
   expect_length(commands$arguments, 1L)
   expect_identical(
-    commands$arguments[[1L]][5L],
+    commands$arguments[[1L]][match("--worker", commands$arguments[[1L]]) + 1L],
     normalizePath(worker, mustWork = TRUE)
   )
   expect_true("--zstat" %in% commands$arguments[[1L]])

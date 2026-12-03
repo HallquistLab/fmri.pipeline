@@ -146,7 +146,7 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
         paste0("batch_file=", shQuote(batch_file)),
         scheduler_runtime_log_assignment(gpa$scheduler, child_log_directory, job_name = job_name, extra = extra),
         "",
-        get_compute_environment(gpa, c("spm", "r")),
+        worker_setup_commands(get_compute_environment(gpa, c("spm", "r"))),
         "",
         "cd $SLURM_SUBMIT_DIR"
       )
@@ -171,7 +171,7 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
         paste0("batch_file=", shQuote(batch_file)),
         scheduler_runtime_log_assignment(gpa$scheduler, child_log_directory, job_name = job_name, extra = extra),
         "",
-        get_compute_environment(gpa, c("spm", "r")),
+        worker_setup_commands(get_compute_environment(gpa, c("spm", "r"))),
         "",
         "cd $PBS_O_WORKDIR"
       )
@@ -181,7 +181,7 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
     preamble <- function(job_name, extra, batch_file) {
       c(
         "#!/bin/bash",
-        get_compute_environment(gpa, c("spm", "r")),
+        worker_setup_commands(get_compute_environment(gpa, c("spm", "r"))),
         "job_id=$$",
         paste0("job_name=", shQuote(job_name)),
         "scheduler_name=local",

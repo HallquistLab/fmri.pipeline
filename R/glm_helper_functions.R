@@ -169,6 +169,12 @@ get_compute_environment <- function(gpa, what="all") {
   return(compute_string)
 }
 
+# Workers collect model exit codes themselves after their setup has succeeded.
+worker_setup_commands <- function(commands) {
+  if (!length(commands)) return(character())
+  c("set -e", commands, "set +e")
+}
+
 gpa_uses_3dlmer <- function(gpa, l3_model_names = NULL) {
   if (!is.list(gpa$l3_models)) return(FALSE)
   models <- gpa$l3_models$models

@@ -155,6 +155,7 @@ test_that("compiled FWE plans detect completed artifacts", {
 test_that("compiled FWE plans round trip through RDS", {
   root <- tempfile("fwe_plan_rds_")
   gpa <- make_fwe_plan_test_gpa(root)
+  gpa$parallel$compute_environment <- list(global = "module purge", r = "module load site-R")
   spec <- fwe_spec("roundtrip", targets = list(l3_cope_name = "group"))
   plan <- plan_fwe_correction(gpa, spec, source = "setup")
   path <- file.path(root, "plan.rds")
@@ -164,8 +165,13 @@ test_that("compiled FWE plans round trip through RDS", {
 
   expect_s3_class(restored, "fwe_plan")
   expect_equal(restored, plan)
+  expect_identical(restored$compute_environment, c("module purge", "module load site-R"))
   expect_error(write_fwe_plan(plan, path), "Refusing to overwrite")
   expect_silent(write_fwe_plan(plan, path, overwrite = TRUE))
+
+  plan$compute_environment <- NULL # plans saved before compute setup was recorded
+  saveRDS(plan, path)
+  expect_identical(read_fwe_plan(path), plan)
 })
 
 test_that("planning fails clearly when a method adapter is unavailable", {

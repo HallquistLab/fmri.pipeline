@@ -150,7 +150,7 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
 
   if (gpa$scheduler %in% c("slurm", "sbatch")) {
     file_suffix <- ".sbatch"
-    preamble <- function(job_name, extra, batch_file) {
+    preamble <- function(job_name, extra, batch_file, fsfs) {
       c(
         "#!/bin/bash",
         "#SBATCH -N 1", #always single node for now
@@ -169,7 +169,7 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
         paste0("batch_file=", shQuote(batch_file)),
         scheduler_runtime_log_assignment(gpa$scheduler, child_log_directory, job_name = job_name, extra = extra),
         "",
-        get_compute_environment(gpa, c("fsl", "r")), # r needed for job tracking sqlite
+        feat_worker_setup(gpa, fsfs, extra), # r needed for job tracking sqlite
         "",
         "cd \"$SLURM_SUBMIT_DIR\""
       )
@@ -177,7 +177,7 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
 
   } else if (gpa$scheduler %in% c("torque", "qsub")) {
     file_suffix <- ".pbs"
-    preamble <- function(job_name, extra, batch_file) {
+    preamble <- function(job_name, extra, batch_file, fsfs) {
       c(
         "#!/bin/bash",
         paste0("#PBS -l nodes=1:ppn=", feat_cpus),
@@ -195,7 +195,7 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
         paste0("batch_file=", shQuote(batch_file)),
         scheduler_runtime_log_assignment(gpa$scheduler, child_log_directory, job_name = job_name, extra = extra),
         "",
-        get_compute_environment(gpa, c("fsl", "r")),
+        feat_worker_setup(gpa, fsfs, extra),
         "",
         "cd \"$PBS_O_WORKDIR\""
       )
@@ -257,8 +257,8 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
   for (j in seq_len(njobs)) {
     outfile <- paste0(feat_output_directory, "/featsep_l", level, "_", j, "_", submission_id, file_suffix)
     job_name <- paste0("featsep_l", level, "_", j)
-    cat(preamble(job_name, submission_id, outfile), file=outfile, sep="\n")
     thisrun <- with(df, fsf[job==j])
+    cat(preamble(job_name, submission_id, outfile, thisrun), file=outfile, sep="\n")
     rows <- match(thisrun, feat_job_df$feat_fsf)
     variables <- c(feat_binary = feat_binary, feat_level = level,
       feat_use_retry = as.integer(level == 3L && isTRUE(auto_retry_l3_excessive_outliers)),

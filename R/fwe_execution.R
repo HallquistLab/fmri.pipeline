@@ -75,7 +75,7 @@ refresh_fwe_plan <- function(plan) {
   plan
 }
 
-build_fwe_commands <- function(method, plan, task_rows, worker_script = NULL) {
+build_fwe_commands <- function(method, plan, task_rows, worker_script = NULL, scheduler = plan$scheduler) {
   method <- as_fwe_method_adapter(method)
   UseMethod("build_fwe_commands", method)
 }
@@ -83,7 +83,7 @@ build_fwe_commands <- function(method, plan, task_rows, worker_script = NULL) {
 #' @keywords internal
 #' @export
 build_fwe_commands.default <- function(method, plan, task_rows,
-                                       worker_script = NULL) {
+                                       worker_script = NULL, scheduler = plan$scheduler) {
   stop(
     "No FWE execution adapter is implemented for method: ", method$name,
     call. = FALSE
@@ -114,11 +114,10 @@ fwe_shell_command <- function(executable, arguments) {
 #' @keywords internal
 #' @export
 build_fwe_commands.fwe_method_ptfce <- function(
-    method, plan, task_rows, worker_script = NULL) {
-  worker_script <- resolve_ptfce_worker_script(worker_script)
-  wrapper <- system.file("bin", "fwe_task.R", package = "fmri.pipeline")
-  checkmate::assert_file_exists(wrapper)
-  rscript <- rscript_executable()
+    method, plan, task_rows, worker_script = NULL, scheduler = plan$scheduler) {
+  if (!is.null(worker_script)) worker_script <- resolve_ptfce_worker_script(worker_script)
+  # Native local runs also work on Windows when Rscript is absent from PATH.
+  rscript <- if (scheduler == "local" && !length(plan$compute_environment)) rscript_executable() else "Rscript"
   arguments <- lapply(seq_len(nrow(task_rows)), function(ii) {
     alpha <- task_rows$fwe_alpha[[ii]]
     task_arguments <- c(
@@ -136,8 +135,9 @@ build_fwe_commands.fwe_method_ptfce <- function(
     task_arguments <- task_arguments[
       !is.na(task_arguments) & nzchar(task_arguments)
     ]
-    c(wrapper, "--request", file.path(task_rows$output_directory[ii], "request.rds"),
-      "--worker", worker_script, task_arguments)
+    c("-e", "fmri.pipeline:::fwe_task_cli()", "--request",
+      file.path(task_rows$output_directory[ii], "request.rds"),
+      if (!is.null(worker_script)) c("--worker", worker_script), task_arguments)
   })
   commands <- vapply(
     arguments,
@@ -345,7 +345,7 @@ run_fwe_plan <- function(
       plan$spec$method,
       plan,
       plan$tasks[run_rows, , drop = FALSE],
-      worker_script = worker_script
+      worker_script = worker_script, scheduler = scheduler
     )
     execution$command[run_rows] <- command_table$command[
       match(execution$task_id[run_rows], command_table$task_id)
@@ -402,23 +402,21 @@ run_fwe_plan <- function(
           jobs_directory, paste0(execution$task_id[ii], ".bash")
         )
         writeLines(
-          c("#!/bin/bash", "set -euo pipefail", execution$command[ii]),
+          c("#!/bin/bash", "set -e", plan$compute_environment, execution$command[ii]),
           script_file
         )
         Sys.chmod(script_file, mode = "0755")
         execution$script_file[ii] <- script_file
-        command_row <- match(
-          execution$task_id[ii], command_table$task_id
-        )
-        process_arguments <- vapply(
-          command_table$arguments[[command_row]],
-          shQuote,
-          character(1L)
-        )
+        if (length(plan$compute_environment)) {
+          executable <- "bash"
+          process_arguments <- shQuote(script_file)
+        } else {
+          command_row <- match(execution$task_id[ii], command_table$task_id)
+          executable <- command_table$executable[command_row]
+          process_arguments <- vapply(command_table$arguments[[command_row]], shQuote, character(1L))
+        }
         execution$exit_status[ii] <- suppressWarnings(system2(
-          command_table$executable[command_row], process_arguments,
-          stdout = execution$log_file[ii],
-          stderr = execution$log_file[ii]
+          executable, process_arguments, stdout = execution$log_file[ii], stderr = execution$log_file[ii]
         ))
       }
     })
@@ -440,6 +438,7 @@ run_fwe_plan <- function(
       time_per_job = NULL,
       time_per_command = time_per_command,
       fork_jobs = TRUE,
+      pre = plan$compute_environment,
       sched_args = sched_args,
       env_variables = env_variables,
       wait_jobs = wait_jobs,
