@@ -599,7 +599,7 @@ run_glm_pipeline(
 
 The submitted job sequence is usually:
 
-1. `finalize_configuration`: checks the compute environment, validates models, initializes the SQLite tracker, looks up NIfTI metadata, and finalizes defaults.
+1. `finalize_configuration`: checks the compute environment, validates models, initializes the SQLite tracker, looks up NIfTI metadata, and finalizes defaults. For an already-finalized analysis, the first job is `validate_compute_environment` and runs only the environment checks.
 2. `setup_l1`: creates Level 1 design matrices, timing files, and backend-specific setup files such as FSL `.fsf` files.
 3. `run_l1_<backend>`: submits and waits for run-level model jobs.
 4. `setup_run_l2_<backend>`: sets up and runs Level 2 jobs when a standalone Level 2 step is needed.

@@ -75,6 +75,7 @@ test_that("a submission-host warning leaves the required job check in place on r
   gpa$glm_software <- "fsl"
   gpa$finalize_complete <- TRUE
   gpa$output_locations$scheduler_scripts <- withr::local_tempdir()
+  gpa$output_locations$project_config_json <- withr::local_tempfile()
   gpa$parallel$compute_environment <- list(global = "exit 27")
   store <- new.env(parent = emptyenv())
   testthat::local_mocked_bindings(
@@ -89,7 +90,11 @@ test_that("a submission-host warning leaves the required job check in place on r
 
   jobs <- flatten_jobs(store$joblist)
   first <- jobs[[1L]]
-  expect_identical(first$job_name, "finalize_configuration")
+  history <- jsonlite::read_json(gpa$output_locations$project_config_json, simplifyVector = TRUE)$batch_history
+  expect_false(history[[1L]]$job_sequence$finalize)
+  expect_true(history[[1L]]$job_sequence$validate_compute_environment)
+  expect_identical(first$job_name, "validate_compute_environment")
+  expect_identical(get_step_title(first$job_name), "Validate Compute Environment")
   expect_identical(jobs[[2L]]$depends_on_parents, first$job_name)
   expect_identical(jobs[[2L]]$input_rdata_file, first$output_rdata_file)
   expect_false(file.exists(first$output_rdata_file))

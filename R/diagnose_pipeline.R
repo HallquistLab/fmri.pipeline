@@ -875,6 +875,7 @@ get_step_title <- Vectorize(
   function(step) {
     switch(step,
       "finalize_configuration" = "Finalize Configuration",
+      "validate_compute_environment" = "Validate Compute Environment",
       "setup_l1" = "Set Up L1 Models",
       "split_backend_caches" = "Split Backend Caches",
       "run_l1_fsl" = "Run L1 Models",

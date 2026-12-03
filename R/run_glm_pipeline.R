@@ -238,9 +238,10 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   submission_cache <- file.path(batch_directory, "run_pipeline_input.RData")
   save(gpa, file = submission_cache)
 
-  # batch job to finalize pipeline configuration
+  needs_finalization <- !isTRUE(gpa$finalize_complete)
+  first_job_name <- if (needs_finalization) "finalize_configuration" else "validate_compute_environment"
   job_template <- R_batch_job$new(
-    job_name = "finalize_configuration", batch_directory = batch_directory, scheduler = gpa$scheduler,
+    job_name = first_job_name, batch_directory = batch_directory, scheduler = gpa$scheduler,
     input_rdata_file = gpa_cache, output_rdata_file = gpa_cache,
     n_nodes = 1, n_cpus = 1, wall_time = gpa$parallel$finalize_time,
     mem_total = "16G",
@@ -309,7 +310,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
       )
     )
 
-    l1_setup_batch$depends_on_parents <- "finalize_configuration"
+    l1_setup_batch$depends_on_parents <- first_job_name
 
     if (length(execution_backend_names) > 0L) {
       split_cache_batch <- job_template$copy(
@@ -415,7 +416,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
         "}"
       )
     )
-    split_cache_batch$depends_on_parents <- "finalize_configuration"
+    split_cache_batch$depends_on_parents <- first_job_name
   }
 
 
@@ -484,7 +485,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
       } else if (!is.null(split_cache_batch)) {
         l2_batch$depends_on_parents <- "split_backend_caches"
       } else {
-        l2_batch$depends_on_parents <- "finalize_configuration"
+        l2_batch$depends_on_parents <- first_job_name
       }
       l2_batch$wait_for_children <- TRUE # need to wait for l2 jobs to complete before moving to l3
       if (!is.null(backend_cache_map[[backend_name]])) {
@@ -542,7 +543,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
           } else if (!is.null(l1_setup_batch)) {
             "setup_l1"
           } else {
-            "finalize_configuration"
+            first_job_name
           }
         }, character(1)))
         parent_jobs <- parent_jobs[!is.na(parent_jobs) & nzchar(parent_jobs)]
@@ -578,7 +579,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
       } else if (!is.null(l1_setup_batch)) {
         "setup_l1"
       } else {
-        "finalize_configuration"
+        first_job_name
       }
 
       producer_reqs <- if (nrow(l3_requirement_df) > 0L) {
@@ -695,7 +696,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   } else if (length(l1_execute_batches) > 0L) {
     cleanup_batch$depends_on_parents <- vapply(l1_execute_batches, function(x) x$job_name, character(1))
   } else {
-    cleanup_batch$depends_on_parents <- "finalize_configuration"
+    cleanup_batch$depends_on_parents <- first_job_name
   }
   
   run_cleanup <- TRUE # always TRUE for now
@@ -750,7 +751,8 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
 
   job_sequence <- c(
     list(
-      finalize = TRUE,
+      finalize = needs_finalization,
+      validate_compute_environment = !needs_finalization,
       l1 = run_l1,
       split_backend_caches = !is.null(split_cache_batch),
       l2 = run_l2,
