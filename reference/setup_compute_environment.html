@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,7 +52,7 @@
 
 
 <dt id="arg-preselect-action">preselect_action<a class="anchor" aria-label="anchor" href="#arg-preselect-action"></a></dt>
-<dd><p>optional menu action to apply without prompting.</p></dd>
+<dd><p>Set to <code>0L</code> or <code>5L</code> to return without prompting.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -61,13 +61,27 @@
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>Set shell initialization commands in <code>gpa$parallel$compute_environment</code>.
-  Use <code>global</code> for commands shared by all jobs and the <code>fsl</code>,
-  <code>afni</code>, or <code>spm</code> entry for commands specific to an engine.
-  For SPM, make the configured MATLAB-compatible executable available here
-  and set the SPM installation path in <code>gpa$glm_settings$spm$spm_path</code>.</p>
+    <p>Call this function after creating the analysis with
+<code><a href="setup_glm_pipeline.html">setup_glm_pipeline</a></code> and before submitting jobs with
+<code><a href="run_glm_pipeline.html">run_glm_pipeline</a></code>. Add your site's setup commands in the menu,
+choose Finish setup, and keep the returned object. In a script, supply the
+same named list as <code>parallel$compute_environment</code> in
+<code><a href="setup_glm_pipeline.html">setup_glm_pipeline()</a></code>. The <code>global</code> commands run first in
+every job. Use <code>r</code>, <code>fsl</code>, <code>afni</code>, and <code>spm</code> for
+software-specific commands. Leave entries empty if the software is already
+available to job shells. For SPM, also set the installation path in
+<code>gpa$glm_settings$spm$spm_path</code>. The pipeline warns about setup problems
+on the submission host and checks the required software in the first job.</p>
     </div>
 
+    <div class="section level2">
+    <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>
+<span class="r-in"><span><span class="co"># After creating gpa with setup_glm_pipeline()</span></span></span>
+<span class="r-in"><span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu">setup_compute_environment</span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
+</code></pre></div>
+    </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>
 

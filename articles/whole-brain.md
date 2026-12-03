@@ -188,10 +188,15 @@ contrast answers the primary question before looking at the maps.
 
 Set `output_root` to a directory you can write to on your analysis
 filesystem. For FEAT batch estimation, use `scheduler = "slurm"` as
-shown here, or use `"torque"` on a Torque system. Set the compute
-environment so jobs can load R, `fmri.pipeline`, and FSL. The TR here is
-2 seconds. Set it to the actual value for your data, or supply
-`run_df$tr` when it differs across participants or visits. Use a
+shown here, or use `"torque"` on a Torque system. After creating `gpa`,
+use
+[`setup_compute_environment()`](https://hallquistlab.github.io/fmri.pipeline/reference/setup_compute_environment.md)
+to enter the commands that make R, `fmri.pipeline`, and FSL available to
+the jobs. [Compute environment setup
+guide](https://hallquistlab.github.io/fmri.pipeline/articles/quickstart.html#configure-the-compute-environment)
+
+The TR here is 2 seconds. Set it to the actual value for your data, or
+supply `run_df$tr` when it differs across participants or visits. Use a
 consistent TR across runs that belong to one participant and visit.
 
 ``` r
@@ -219,6 +224,7 @@ gpa <- setup_glm_pipeline(
   ),
   l1_models = NULL, l2_models = NULL, l3_models = NULL
 )
+gpa <- setup_compute_environment(gpa)
 gpa <- build_l1_models(gpa, from_spec_file = "facehouse.yaml")
 gpa <- build_l2_models(gpa, from_spec_file = "facehouse.yaml")
 gpa <- build_l3_models(gpa, from_spec_file = "facehouse.yaml")

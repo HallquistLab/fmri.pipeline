@@ -1,5 +1,23 @@
 # Changelog
 
+## fmri.pipeline 0.5-1
+
+- GLM jobs use the site’s software setup from
+  `parallel$compute_environment`. Leave entries empty when R and the
+  selected engines are already available on the compute nodes. FEAT,
+  SPM, and `3dLMEr` workers stop if setup fails. FEAT also releases the
+  failed job’s reservations so it can be retried.
+- [`run_glm_pipeline()`](https://hallquistlab.github.io/fmri.pipeline/reference/run_glm_pipeline.md)
+  warns if required software appears unavailable on the submission host
+  and proceeds with submission. The first job checks the software in the
+  compute environment. Finalized reruns use
+  `validate_compute_environment` and skip the full configuration and
+  NIfTI checks performed by `finalize_configuration`.
+- Family-wise error (FWE) correction workers apply the configured
+  `global` and `r` commands before selecting `Rscript`. The selected R
+  installation supplies the built-in correction worker for local, Slurm,
+  and TORQUE runs.
+
 ## fmri.pipeline 0.5
 
 The new [GLM engine

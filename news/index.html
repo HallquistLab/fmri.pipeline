@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -33,6 +33,13 @@
       <small>Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5-1" id="fmripipeline-05-1">fmri.pipeline 0.5-1<a class="anchor" aria-label="anchor" href="#fmripipeline-05-1"></a></h2>
+<ul><li>GLM jobs use the site’s software setup from <code>parallel$compute_environment</code>. Leave entries empty when R and the selected engines are already available on the compute nodes. FEAT, SPM, and <code>3dLMEr</code> workers stop if setup fails. FEAT also releases the failed job’s reservations so it can be retried.</li>
+<li>
+<code><a href="../reference/run_glm_pipeline.html">run_glm_pipeline()</a></code> warns if required software appears unavailable on the submission host and proceeds with submission. The first job checks the software in the compute environment. Finalized reruns use <code>validate_compute_environment</code> and skip the full configuration and NIfTI checks performed by <code>finalize_configuration</code>.</li>
+<li>Family-wise error (FWE) correction workers apply the configured <code>global</code> and <code>r</code> commands before selecting <code>Rscript</code>. The selected R installation supplies the built-in correction worker for local, Slurm, and TORQUE runs.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.5" id="fmripipeline-05">fmri.pipeline 0.5<a class="anchor" aria-label="anchor" href="#fmripipeline-05"></a></h2>
 <p>The new <a href="https://hallquistlab.github.io/fmri.pipeline/articles/glm-engines.html">GLM engine guide</a> follows one task contrast from the time series to the group model in FSL, AFNI, and SPM. It also shows how to use FSL estimates in an AFNI longitudinal model.</p>

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -50,8 +50,8 @@
 <span>  adjust_F_index <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  contrast_index <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  ncores <span class="op">=</span> <span class="fl">1</span>,</span>
-<span>  spm_path <span class="op">=</span> <span class="st">"/gpfs/group/mnh5174/default/lab_resources/spm12"</span>,</span>
-<span>  matlab_path <span class="op">=</span> <span class="st">"/opt/aci/sw/matlab/R2017b/bin"</span></span>
+<span>  spm_path <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  matlab_path <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"matlab.path"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -96,11 +96,11 @@
 
 
 <dt id="arg-spm-path">spm_path<a class="anchor" aria-label="anchor" href="#arg-spm-path"></a></dt>
-<dd><p>path to spm12 installation; added to MATLAB path at runtime</p></dd>
+<dd><p>Optional SPM installation directory. Defaults to the SPM installation on the MATLAB path.</p></dd>
 
 
 <dt id="arg-matlab-path">matlab_path<a class="anchor" aria-label="anchor" href="#arg-matlab-path"></a></dt>
-<dd><p>location of MATLAB binary; used with matlabr for run_matlab_code()</p></dd>
+<dd><p>Optional MATLAB binary directory for matlabr. By default matlabr uses MATLAB from PATH or its configured matlab.path option.</p></dd>
 
 </dl></div>
     <div class="section level2">

@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -331,12 +331,15 @@ maps.</p>
 <p>Set <code>output_root</code> to a directory you can write to on your
 analysis filesystem. For FEAT batch estimation, use
 <code>scheduler = "slurm"</code> as shown here, or use
-<code>"torque"</code> on a Torque system. Set the compute environment so
-jobs can load R, <code>fmri.pipeline</code>, and FSL. The TR here is 2
-seconds. Set it to the actual value for your data, or supply
-<code>run_df$tr</code> when it differs across participants or visits.
-Use a consistent TR across runs that belong to one participant and
-visit.</p>
+<code>"torque"</code> on a Torque system. After creating
+<code>gpa</code>, use <code><a href="../reference/setup_compute_environment.html">setup_compute_environment()</a></code> to enter
+the commands that make R, <code>fmri.pipeline</code>, and FSL available
+to the jobs. <a href="quickstart.html#configure-the-compute-environment">Compute
+environment setup guide</a></p>
+<p>The TR here is 2 seconds. Set it to the actual value for your data,
+or supply <code>run_df$tr</code> when it differs across participants or
+visits. Use a consistent TR across runs that belong to one participant
+and visit.</p>
 <div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">output_root</span> <span class="op">&lt;-</span> <span class="st">"/study/analysis"</span></span>
 <span></span>
@@ -361,6 +364,7 @@ visit.</p>
 <span>  <span class="op">)</span>,</span>
 <span>  l1_models <span class="op">=</span> <span class="cn">NULL</span>, l2_models <span class="op">=</span> <span class="cn">NULL</span>, l3_models <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
+<span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/setup_compute_environment.html">setup_compute_environment</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/build_l1_models.html">build_l1_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="st">"facehouse.yaml"</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/build_l2_models.html">build_l2_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="st">"facehouse.yaml"</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/build_l3_models.html">build_l3_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="st">"facehouse.yaml"</span><span class="op">)</span></span></code></pre></div>

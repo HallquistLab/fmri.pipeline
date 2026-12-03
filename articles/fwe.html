@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -209,6 +209,11 @@ Local execution is synchronous. For batch processing, call
 <code>memgb_per_command</code> and <code>time_per_command</code>.
 Collect after the jobs finish. In a new R session,
 <code><a href="../reference/write_fwe_plan.html">read_fwe_plan()</a></code> reloads the saved plan.</p>
+<p>The plan saves the <code>global</code> and <code>r</code> commands
+from the compute environment. Each correction worker runs them in that
+order before selecting <code>Rscript</code>. Install
+<code>fmri.pipeline</code> and its correction dependencies in the R
+library available to that worker.</p>
 </div>
 <div class="section level3">
 <h3 id="collect-and-interpret-the-results">Collect and interpret the results<a class="anchor" aria-label="anchor" href="#collect-and-interpret-the-results"></a>

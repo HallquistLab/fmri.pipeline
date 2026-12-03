@@ -11,7 +11,7 @@ generate_spm_contrasts(
   condition_contrasts = TRUE,
   unit_contrasts = TRUE,
   effects_of_interest_F = TRUE,
-  spm_path = "/gpfs/group/mnh5174/default/lab_resources/spm12",
+  spm_path = NULL,
   execute = FALSE,
   matlab_cmd = "matlab",
   matlab_args = "-batch"

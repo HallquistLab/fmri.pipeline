@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -94,6 +94,13 @@ precedence over the model's <code>execution_backend</code> and <code>producer_ba
 <dd><p>run configured FWE correction after the selected L3 models finish.</p></dd>
 
 </dl></div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>R and the selected GLM engines must be available after running the commands
+configured with <code><a href="setup_compute_environment.html">setup_compute_environment</a></code>. A preliminary check warns about missing
+software on the submission host. The first job enforces the requirements in
+the execution environment on every run.</p>
+    </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="setup_glm_pipeline.html">setup_glm_pipeline</a></code>, <code><a href="../articles/glm-engines.html">vignette("glm-engines", package = "fmri.pipeline")</a></code></p></div>

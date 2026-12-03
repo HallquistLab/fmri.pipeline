@@ -133,6 +133,11 @@ Collect after the jobs finish. In a new R session,
 [`read_fwe_plan()`](https://hallquistlab.github.io/fmri.pipeline/reference/write_fwe_plan.md)
 reloads the saved plan.
 
+The plan saves the `global` and `r` commands from the compute
+environment. Each correction worker runs them in that order before
+selecting `Rscript`. Install `fmri.pipeline` and its correction
+dependencies in the R library available to that worker.
+
 ### Collect and interpret the results
 
 ``` r

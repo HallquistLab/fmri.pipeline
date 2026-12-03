@@ -19,7 +19,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -119,10 +119,12 @@ tables and a <code>clock_glm_spec.yaml</code> with models named
 <code>task</code>, <code>run_average</code>, and
 <code>group_mean</code>. The example below uses that two-run design with
 a TR of 0.9 seconds. Set <code>engine</code> to one value and supply
-paths and nuisance settings for your study. If your cluster uses
-modules, configure the suite in
-<code>parallel$compute_environment</code> so the scheduled job can find
-the same installation.</p>
+paths and nuisance settings for your study. After creating
+<code>gpa</code>, run <code><a href="../reference/setup_compute_environment.html">setup_compute_environment()</a></code> to
+configure the shell commands for R and the selected suite. Scripted
+analyses can pass the same commands in
+<code>parallel$compute_environment</code>. <a href="quickstart.html#configure-the-compute-environment">Compute
+environment setup guide</a></p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://hallquistlab.github.io/fmri.pipeline/">fmri.pipeline</a></span><span class="op">)</span></span>
 <span></span>
@@ -141,6 +143,8 @@ the same installation.</p>
 <span>  glm_software <span class="op">=</span> <span class="va">engine</span>, glm_settings <span class="op">=</span> <span class="va">settings</span>,</span>
 <span>  l1_models <span class="op">=</span> <span class="cn">NULL</span>, l2_models <span class="op">=</span> <span class="cn">NULL</span>, l3_models <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
+<span></span>
+<span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/setup_compute_environment.html">setup_compute_environment</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">spec</span> <span class="op">&lt;-</span> <span class="st">"clock_glm_spec.yaml"</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/build_l1_models.html">build_l1_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="va">spec</span><span class="op">)</span></span>

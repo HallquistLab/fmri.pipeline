@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -221,7 +221,9 @@ The default AFNI estimator is REML. Configure SPM with your local installation p
 
 
 <dt id="arg-parallel">parallel<a class="anchor" aria-label="anchor" href="#arg-parallel"></a></dt>
-<dd><p>Parallelization and scheduler settings.</p></dd>
+<dd><p>Parallelization, scheduler, and compute environment settings.
+Supply shell commands in <code>parallel$compute_environment</code> or use
+<code><a href="setup_compute_environment.html">setup_compute_environment</a></code> after creating the analysis object.</p></dd>
 
 
 <dt id="arg-additional">additional<a class="anchor" aria-label="anchor" href="#arg-additional"></a></dt>

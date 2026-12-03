@@ -21,7 +21,7 @@
 
     <a class="navbar-brand me-2" href="index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -51,7 +51,7 @@
 </h1></div>
 <p><code>fmri.pipeline</code> is an R package for specifying, running, and tracking task fMRI general linear models with FSL, AFNI, and SPM. Use the same trial, run, and participant tables to generate suite-specific designs and contrasts, then run them locally or on a cluster.</p>
 <p>The package is built around a single analysis object, usually called <code>gpa</code>, that stores the input tables, model specifications, output locations, backend choices, scheduler settings, and job-tracking state for one analysis.</p>
-<p>Current package version: <code>0.5</code>.</p>
+<p>Current package version: <code>0.5-1</code>.</p>
 <div class="section level2">
 <h2 id="why-this-package-exists">Why this package exists<a class="anchor" aria-label="anchor" href="#why-this-package-exists"></a>
 </h2>
@@ -163,20 +163,31 @@
 <span>  <span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="va">gpa</span><span class="op">$</span><span class="va">level_backends</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>l1 <span class="op">=</span> <span class="st">"fsl"</span>, l2 <span class="op">=</span> <span class="st">"fsl"</span>, l3 <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"fsl"</span>, <span class="st">"afni"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<p>Define models interactively:</p>
+<div class="section level3">
+<h3 id="configure-the-compute-environment">Configure the compute environment<a class="anchor" aria-label="anchor" href="#configure-the-compute-environment"></a>
+</h3>
+<p>After creating <code>gpa</code>, configure the shell environment that will run your jobs.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/setup_compute_environment.html">setup_compute_environment</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span></code></pre></div>
+<p>Add your site’s commands for R and the GLM engines you selected. Use <code>parallel$compute_environment</code> in <code><a href="reference/setup_glm_pipeline.html">setup_glm_pipeline()</a></code> for scripted analyses. Leave entries empty when the job shell already provides the software. <code><a href="reference/run_glm_pipeline.html">run_glm_pipeline()</a></code> warns if a preliminary check fails on the submission host. The first job validates the runtime environment before model fitting, including on reruns. <a href="https://hallquistlab.github.io/fmri.pipeline/articles/quickstart.html#configure-the-compute-environment">Compute environment setup guide</a></p>
+</div>
+<div class="section level3">
+<h3 id="define-models">Define models<a class="anchor" aria-label="anchor" href="#define-models"></a>
+</h3>
+<p>Define models interactively:</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/build_l1_models.html">build_l1_models</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/build_l2_models.html">build_l2_models</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/build_l3_models.html">build_l3_models</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu"><a href="reference/export_glm_config.html">export_glm_config</a></span><span class="op">(</span><span class="va">gpa</span>, file <span class="op">=</span> <span class="st">"task_glm_spec.yaml"</span><span class="op">)</span></span></code></pre></div>
 <p>Or build the model sets from a YAML specification:</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/build_l1_models.html">build_l1_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="st">"task_glm_spec.yaml"</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/build_l2_models.html">build_l2_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="st">"task_glm_spec.yaml"</span><span class="op">)</span></span>
 <span><span class="va">gpa</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/build_l3_models.html">build_l3_models</a></span><span class="op">(</span><span class="va">gpa</span>, from_spec_file <span class="op">=</span> <span class="st">"task_glm_spec.yaml"</span><span class="op">)</span></span></code></pre></div>
 <p>Run selected model combinations:</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/run_glm_pipeline.html">run_glm_pipeline</a></span><span class="op">(</span></span>
 <span>  <span class="va">gpa</span>,</span>
 <span>  l1_model_names <span class="op">=</span> <span class="st">"facehouse"</span>,</span>
@@ -184,9 +195,10 @@
 <span>  l3_model_names <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"l3_pooled_subject_ev"</span>, <span class="st">"l3_3dlmer_session"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
 <p>Check status and inspect logs:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/diagnose_pipeline.html">diagnose_pipeline</a></span><span class="op">(</span><span class="va">gpa</span><span class="op">)</span></span>
 <span><span class="fu"><a href="reference/view_log.html">view_log</a></span><span class="op">(</span><span class="va">gpa</span>, level <span class="op">=</span> <span class="fl">1</span>, id <span class="op">=</span> <span class="st">"01"</span><span class="op">)</span></span></code></pre></div>
+</div>
 </div>
 <div class="section level2">
 <h2 id="estimation-by-engine">Estimation by engine<a class="anchor" aria-label="anchor" href="#estimation-by-engine"></a>
@@ -200,7 +212,7 @@
 <h3 id="afni">AFNI<a class="anchor" aria-label="anchor" href="#afni"></a>
 </h3>
 <p>Select <code>glm_software = "afni"</code> in <code><a href="reference/setup_glm_pipeline.html">setup_glm_pipeline()</a></code> to use AFNI throughout the analysis. Build L1 and L3 models with the usual YAML specification, then submit them with:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="reference/run_glm_pipeline.html">run_glm_pipeline</a></span><span class="op">(</span></span>
 <span>  <span class="va">gpa</span>,</span>
 <span>  glm_software <span class="op">=</span> <span class="st">"afni"</span>,</span>
@@ -210,7 +222,7 @@
 <span><span class="op">)</span></span></code></pre></div>
 <p>AFNI estimates one model per subject/session. All retained runs share task coefficients; each run has its own polynomial baseline and nuisance coefficients. It always uses the pipeline’s convolved regressors, preserving event durations, parametric modulators, and signal normalizations. Runs with <code>exclude_run = TRUE</code> and excluded subjects do not enter the fit. This is a joint time-series fit: AFNI does not run a separate L2 job or apply L2 model specifications. Use FSL’s explicit L2 path when you need run-level COPE/VARCOPE combination or L2 contrasts.</p>
 <p>Configure AFNI through <code>glm_settings</code> when creating the pipeline:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">glm_settings</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>afni <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
 <span>  estimation <span class="op">=</span> <span class="st">"REML"</span>,        <span class="co"># default; "OLS" uses 3dDeconvolve alone</span></span>
 <span>  polort <span class="op">=</span> <span class="st">"A"</span>,               <span class="co"># AFNI automatic run drift order, or an integer &gt;= 0</span></span>
@@ -239,98 +251,98 @@
 <h2 id="yaml-model-specifications">YAML model specifications<a class="anchor" aria-label="anchor" href="#yaml-model-specifications"></a>
 </h2>
 <p>The model builders read the model sections of the YAML file. Set the analysis-wide <code>glm_software</code> and <code>level_backends</code> in R as shown above. The <code>analysis</code> block below records those choices alongside the face/house model definitions:</p>
-<div class="sourceCode" id="cb10"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a><span class="fu">analysis</span><span class="kw">:</span></span>
-<span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> facehouse_longitudinal_demo</span></span>
-<span id="cb10-3"><a href="#cb10-3" tabindex="-1"></a><span class="at">  </span><span class="fu">scheduler</span><span class="kw">:</span><span class="at"> slurm</span></span>
-<span id="cb10-4"><a href="#cb10-4" tabindex="-1"></a><span class="at">  </span><span class="fu">glm_software</span><span class="kw">:</span></span>
-<span id="cb10-5"><a href="#cb10-5" tabindex="-1"></a><span class="at">    </span><span class="kw">-</span><span class="at"> fsl</span></span>
-<span id="cb10-6"><a href="#cb10-6" tabindex="-1"></a><span class="at">    </span><span class="kw">-</span><span class="at"> afni</span></span>
-<span id="cb10-7"><a href="#cb10-7" tabindex="-1"></a><span class="at">  </span><span class="fu">level_backends</span><span class="kw">:</span></span>
-<span id="cb10-8"><a href="#cb10-8" tabindex="-1"></a><span class="at">    </span><span class="fu">l1</span><span class="kw">:</span><span class="at"> fsl</span></span>
-<span id="cb10-9"><a href="#cb10-9" tabindex="-1"></a><span class="at">    </span><span class="fu">l2</span><span class="kw">:</span><span class="at"> fsl</span></span>
-<span id="cb10-10"><a href="#cb10-10" tabindex="-1"></a><span class="at">    </span><span class="fu">l3</span><span class="kw">:</span></span>
-<span id="cb10-11"><a href="#cb10-11" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> fsl</span></span>
-<span id="cb10-12"><a href="#cb10-12" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> afni</span></span>
-<span id="cb10-13"><a href="#cb10-13" tabindex="-1"></a><span class="at">  </span><span class="fu">n_expected_runs</span><span class="kw">:</span><span class="at"> </span><span class="dv">4</span></span>
-<span id="cb10-14"><a href="#cb10-14" tabindex="-1"></a></span>
-<span id="cb10-15"><a href="#cb10-15" tabindex="-1"></a><span class="fu">onsets</span><span class="kw">:</span></span>
-<span id="cb10-16"><a href="#cb10-16" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> onset</span></span>
-<span id="cb10-17"><a href="#cb10-17" tabindex="-1"></a></span>
-<span id="cb10-18"><a href="#cb10-18" tabindex="-1"></a><span class="fu">durations</span><span class="kw">:</span></span>
-<span id="cb10-19"><a href="#cb10-19" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> duration</span></span>
-<span id="cb10-20"><a href="#cb10-20" tabindex="-1"></a></span>
-<span id="cb10-21"><a href="#cb10-21" tabindex="-1"></a><span class="fu">events</span><span class="kw">:</span></span>
-<span id="cb10-22"><a href="#cb10-22" tabindex="-1"></a><span class="at">  </span><span class="fu">stim</span><span class="kw">:</span></span>
-<span id="cb10-23"><a href="#cb10-23" tabindex="-1"></a><span class="at">    </span><span class="fu">onset</span><span class="kw">:</span><span class="at"> onset</span></span>
-<span id="cb10-24"><a href="#cb10-24" tabindex="-1"></a><span class="at">    </span><span class="fu">duration</span><span class="kw">:</span><span class="at"> duration</span></span>
-<span id="cb10-25"><a href="#cb10-25" tabindex="-1"></a></span>
-<span id="cb10-26"><a href="#cb10-26" tabindex="-1"></a><span class="fu">signals</span><span class="kw">:</span></span>
-<span id="cb10-27"><a href="#cb10-27" tabindex="-1"></a><span class="at">  </span><span class="fu">face</span><span class="kw">:</span></span>
-<span id="cb10-28"><a href="#cb10-28" tabindex="-1"></a><span class="at">    </span><span class="fu">event</span><span class="kw">:</span><span class="at"> stim</span></span>
-<span id="cb10-29"><a href="#cb10-29" tabindex="-1"></a><span class="at">    </span><span class="fu">trial_subset_expression</span><span class="kw">:</span><span class="at"> object == 'face'</span></span>
-<span id="cb10-30"><a href="#cb10-30" tabindex="-1"></a><span class="at">    </span><span class="fu">normalization</span><span class="kw">:</span><span class="at"> none</span></span>
-<span id="cb10-31"><a href="#cb10-31" tabindex="-1"></a><span class="at">    </span><span class="fu">value_fixed</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
-<span id="cb10-32"><a href="#cb10-32" tabindex="-1"></a></span>
-<span id="cb10-33"><a href="#cb10-33" tabindex="-1"></a><span class="at">  </span><span class="fu">house</span><span class="kw">:</span></span>
-<span id="cb10-34"><a href="#cb10-34" tabindex="-1"></a><span class="at">    </span><span class="fu">event</span><span class="kw">:</span><span class="at"> stim</span></span>
-<span id="cb10-35"><a href="#cb10-35" tabindex="-1"></a><span class="at">    </span><span class="fu">trial_subset_expression</span><span class="kw">:</span><span class="at"> object == 'house'</span></span>
-<span id="cb10-36"><a href="#cb10-36" tabindex="-1"></a><span class="at">    </span><span class="fu">normalization</span><span class="kw">:</span><span class="at"> none</span></span>
-<span id="cb10-37"><a href="#cb10-37" tabindex="-1"></a><span class="at">    </span><span class="fu">value_fixed</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
-<span id="cb10-38"><a href="#cb10-38" tabindex="-1"></a></span>
-<span id="cb10-39"><a href="#cb10-39" tabindex="-1"></a><span class="fu">l1_models</span><span class="kw">:</span></span>
-<span id="cb10-40"><a href="#cb10-40" tabindex="-1"></a><span class="at">  </span><span class="fu">facehouse</span><span class="kw">:</span></span>
-<span id="cb10-41"><a href="#cb10-41" tabindex="-1"></a><span class="at">    </span><span class="fu">signals</span><span class="kw">:</span></span>
-<span id="cb10-42"><a href="#cb10-42" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> face</span></span>
-<span id="cb10-43"><a href="#cb10-43" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> house</span></span>
-<span id="cb10-44"><a href="#cb10-44" tabindex="-1"></a><span class="at">    </span><span class="fu">contrasts</span><span class="kw">:</span></span>
-<span id="cb10-45"><a href="#cb10-45" tabindex="-1"></a><span class="at">      </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb10-46"><a href="#cb10-46" tabindex="-1"></a></span>
-<span id="cb10-47"><a href="#cb10-47" tabindex="-1"></a><span class="fu">l2_models</span><span class="kw">:</span></span>
-<span id="cb10-48"><a href="#cb10-48" tabindex="-1"></a><span class="at">  </span><span class="fu">l2_id_session</span><span class="kw">:</span></span>
-<span id="cb10-49"><a href="#cb10-49" tabindex="-1"></a><span class="at">    </span><span class="fu">level</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
-<span id="cb10-50"><a href="#cb10-50" tabindex="-1"></a><span class="at">    </span><span class="fu">l2_scope</span><span class="kw">:</span><span class="at"> id_session</span></span>
-<span id="cb10-51"><a href="#cb10-51" tabindex="-1"></a><span class="at">    </span><span class="fu">model_formula</span><span class="kw">:</span><span class="at"> ~ stress_label</span></span>
-<span id="cb10-52"><a href="#cb10-52" tabindex="-1"></a><span class="at">    </span><span class="fu">reference_level</span><span class="kw">:</span></span>
-<span id="cb10-53"><a href="#cb10-53" tabindex="-1"></a><span class="at">      </span><span class="fu">stress_label</span><span class="kw">:</span><span class="at"> stress</span></span>
-<span id="cb10-54"><a href="#cb10-54" tabindex="-1"></a><span class="at">    </span><span class="fu">contrasts</span><span class="kw">:</span></span>
-<span id="cb10-55"><a href="#cb10-55" tabindex="-1"></a><span class="at">      </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb10-56"><a href="#cb10-56" tabindex="-1"></a><span class="at">      </span><span class="fu">cond_means</span><span class="kw">:</span></span>
-<span id="cb10-57"><a href="#cb10-57" tabindex="-1"></a><span class="at">        </span><span class="kw">-</span><span class="at"> stress_label</span></span>
-<span id="cb10-58"><a href="#cb10-58" tabindex="-1"></a><span class="at">      </span><span class="fu">pairwise_diffs</span><span class="kw">:</span></span>
-<span id="cb10-59"><a href="#cb10-59" tabindex="-1"></a><span class="at">        </span><span class="kw">-</span><span class="at"> stress_label</span></span>
-<span id="cb10-60"><a href="#cb10-60" tabindex="-1"></a><span class="at">      </span><span class="fu">overall_response</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb10-61"><a href="#cb10-61" tabindex="-1"></a></span>
-<span id="cb10-62"><a href="#cb10-62" tabindex="-1"></a><span class="fu">l3_models</span><span class="kw">:</span></span>
-<span id="cb10-63"><a href="#cb10-63" tabindex="-1"></a><span class="at">  </span><span class="fu">l3_pooled_subject_ev</span><span class="kw">:</span></span>
-<span id="cb10-64"><a href="#cb10-64" tabindex="-1"></a><span class="at">    </span><span class="fu">level</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
-<span id="cb10-65"><a href="#cb10-65" tabindex="-1"></a><span class="at">    </span><span class="fu">l3_input_mode</span><span class="kw">:</span><span class="at"> pooled_sessions_subject_ev</span></span>
-<span id="cb10-66"><a href="#cb10-66" tabindex="-1"></a><span class="at">    </span><span class="fu">execution_backend</span><span class="kw">:</span><span class="at"> fsl</span></span>
-<span id="cb10-67"><a href="#cb10-67" tabindex="-1"></a><span class="at">    </span><span class="fu">producer_backend</span><span class="kw">:</span><span class="at"> fsl</span></span>
-<span id="cb10-68"><a href="#cb10-68" tabindex="-1"></a><span class="at">    </span><span class="fu">model_formula</span><span class="kw">:</span><span class="at"> ~ session_label</span></span>
-<span id="cb10-69"><a href="#cb10-69" tabindex="-1"></a><span class="at">    </span><span class="fu">reference_level</span><span class="kw">:</span></span>
-<span id="cb10-70"><a href="#cb10-70" tabindex="-1"></a><span class="at">      </span><span class="fu">session_label</span><span class="kw">:</span><span class="at"> analgesic</span></span>
-<span id="cb10-71"><a href="#cb10-71" tabindex="-1"></a><span class="at">    </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb10-72"><a href="#cb10-72" tabindex="-1"></a><span class="at">    </span><span class="fu">cond_means</span><span class="kw">:</span></span>
-<span id="cb10-73"><a href="#cb10-73" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
-<span id="cb10-74"><a href="#cb10-74" tabindex="-1"></a><span class="at">    </span><span class="fu">pairwise_diffs</span><span class="kw">:</span></span>
-<span id="cb10-75"><a href="#cb10-75" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
-<span id="cb10-76"><a href="#cb10-76" tabindex="-1"></a><span class="at">    </span><span class="fu">overall_response</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb10-77"><a href="#cb10-77" tabindex="-1"></a></span>
-<span id="cb10-78"><a href="#cb10-78" tabindex="-1"></a><span class="at">  </span><span class="fu">l3_3dlmer_session</span><span class="kw">:</span></span>
-<span id="cb10-79"><a href="#cb10-79" tabindex="-1"></a><span class="at">    </span><span class="fu">level</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
-<span id="cb10-80"><a href="#cb10-80" tabindex="-1"></a><span class="at">    </span><span class="fu">l3_input_mode</span><span class="kw">:</span><span class="at"> 3dlmer</span></span>
-<span id="cb10-81"><a href="#cb10-81" tabindex="-1"></a><span class="at">    </span><span class="fu">execution_backend</span><span class="kw">:</span><span class="at"> afni</span></span>
-<span id="cb10-82"><a href="#cb10-82" tabindex="-1"></a><span class="at">    </span><span class="fu">producer_backend</span><span class="kw">:</span><span class="at"> fsl</span></span>
-<span id="cb10-83"><a href="#cb10-83" tabindex="-1"></a><span class="at">    </span><span class="fu">model_formula</span><span class="kw">:</span><span class="at"> ~ session_label</span></span>
-<span id="cb10-84"><a href="#cb10-84" tabindex="-1"></a><span class="at">    </span><span class="fu">random_effects</span><span class="kw">:</span><span class="at"> (1 | Subj)</span></span>
-<span id="cb10-85"><a href="#cb10-85" tabindex="-1"></a><span class="at">    </span><span class="fu">reference_level</span><span class="kw">:</span></span>
-<span id="cb10-86"><a href="#cb10-86" tabindex="-1"></a><span class="at">      </span><span class="fu">session_label</span><span class="kw">:</span><span class="at"> analgesic</span></span>
-<span id="cb10-87"><a href="#cb10-87" tabindex="-1"></a><span class="at">    </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
-<span id="cb10-88"><a href="#cb10-88" tabindex="-1"></a><span class="at">    </span><span class="fu">cond_means</span><span class="kw">:</span></span>
-<span id="cb10-89"><a href="#cb10-89" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
-<span id="cb10-90"><a href="#cb10-90" tabindex="-1"></a><span class="at">    </span><span class="fu">pairwise_diffs</span><span class="kw">:</span></span>
-<span id="cb10-91"><a href="#cb10-91" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
-<span id="cb10-92"><a href="#cb10-92" tabindex="-1"></a><span class="at">    </span><span class="fu">overall_response</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span></code></pre></div>
+<div class="sourceCode" id="cb11"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="fu">analysis</span><span class="kw">:</span></span>
+<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="at">  </span><span class="fu">name</span><span class="kw">:</span><span class="at"> facehouse_longitudinal_demo</span></span>
+<span id="cb11-3"><a href="#cb11-3" tabindex="-1"></a><span class="at">  </span><span class="fu">scheduler</span><span class="kw">:</span><span class="at"> slurm</span></span>
+<span id="cb11-4"><a href="#cb11-4" tabindex="-1"></a><span class="at">  </span><span class="fu">glm_software</span><span class="kw">:</span></span>
+<span id="cb11-5"><a href="#cb11-5" tabindex="-1"></a><span class="at">    </span><span class="kw">-</span><span class="at"> fsl</span></span>
+<span id="cb11-6"><a href="#cb11-6" tabindex="-1"></a><span class="at">    </span><span class="kw">-</span><span class="at"> afni</span></span>
+<span id="cb11-7"><a href="#cb11-7" tabindex="-1"></a><span class="at">  </span><span class="fu">level_backends</span><span class="kw">:</span></span>
+<span id="cb11-8"><a href="#cb11-8" tabindex="-1"></a><span class="at">    </span><span class="fu">l1</span><span class="kw">:</span><span class="at"> fsl</span></span>
+<span id="cb11-9"><a href="#cb11-9" tabindex="-1"></a><span class="at">    </span><span class="fu">l2</span><span class="kw">:</span><span class="at"> fsl</span></span>
+<span id="cb11-10"><a href="#cb11-10" tabindex="-1"></a><span class="at">    </span><span class="fu">l3</span><span class="kw">:</span></span>
+<span id="cb11-11"><a href="#cb11-11" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> fsl</span></span>
+<span id="cb11-12"><a href="#cb11-12" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> afni</span></span>
+<span id="cb11-13"><a href="#cb11-13" tabindex="-1"></a><span class="at">  </span><span class="fu">n_expected_runs</span><span class="kw">:</span><span class="at"> </span><span class="dv">4</span></span>
+<span id="cb11-14"><a href="#cb11-14" tabindex="-1"></a></span>
+<span id="cb11-15"><a href="#cb11-15" tabindex="-1"></a><span class="fu">onsets</span><span class="kw">:</span></span>
+<span id="cb11-16"><a href="#cb11-16" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> onset</span></span>
+<span id="cb11-17"><a href="#cb11-17" tabindex="-1"></a></span>
+<span id="cb11-18"><a href="#cb11-18" tabindex="-1"></a><span class="fu">durations</span><span class="kw">:</span></span>
+<span id="cb11-19"><a href="#cb11-19" tabindex="-1"></a><span class="at">  </span><span class="kw">-</span><span class="at"> duration</span></span>
+<span id="cb11-20"><a href="#cb11-20" tabindex="-1"></a></span>
+<span id="cb11-21"><a href="#cb11-21" tabindex="-1"></a><span class="fu">events</span><span class="kw">:</span></span>
+<span id="cb11-22"><a href="#cb11-22" tabindex="-1"></a><span class="at">  </span><span class="fu">stim</span><span class="kw">:</span></span>
+<span id="cb11-23"><a href="#cb11-23" tabindex="-1"></a><span class="at">    </span><span class="fu">onset</span><span class="kw">:</span><span class="at"> onset</span></span>
+<span id="cb11-24"><a href="#cb11-24" tabindex="-1"></a><span class="at">    </span><span class="fu">duration</span><span class="kw">:</span><span class="at"> duration</span></span>
+<span id="cb11-25"><a href="#cb11-25" tabindex="-1"></a></span>
+<span id="cb11-26"><a href="#cb11-26" tabindex="-1"></a><span class="fu">signals</span><span class="kw">:</span></span>
+<span id="cb11-27"><a href="#cb11-27" tabindex="-1"></a><span class="at">  </span><span class="fu">face</span><span class="kw">:</span></span>
+<span id="cb11-28"><a href="#cb11-28" tabindex="-1"></a><span class="at">    </span><span class="fu">event</span><span class="kw">:</span><span class="at"> stim</span></span>
+<span id="cb11-29"><a href="#cb11-29" tabindex="-1"></a><span class="at">    </span><span class="fu">trial_subset_expression</span><span class="kw">:</span><span class="at"> object == 'face'</span></span>
+<span id="cb11-30"><a href="#cb11-30" tabindex="-1"></a><span class="at">    </span><span class="fu">normalization</span><span class="kw">:</span><span class="at"> none</span></span>
+<span id="cb11-31"><a href="#cb11-31" tabindex="-1"></a><span class="at">    </span><span class="fu">value_fixed</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
+<span id="cb11-32"><a href="#cb11-32" tabindex="-1"></a></span>
+<span id="cb11-33"><a href="#cb11-33" tabindex="-1"></a><span class="at">  </span><span class="fu">house</span><span class="kw">:</span></span>
+<span id="cb11-34"><a href="#cb11-34" tabindex="-1"></a><span class="at">    </span><span class="fu">event</span><span class="kw">:</span><span class="at"> stim</span></span>
+<span id="cb11-35"><a href="#cb11-35" tabindex="-1"></a><span class="at">    </span><span class="fu">trial_subset_expression</span><span class="kw">:</span><span class="at"> object == 'house'</span></span>
+<span id="cb11-36"><a href="#cb11-36" tabindex="-1"></a><span class="at">    </span><span class="fu">normalization</span><span class="kw">:</span><span class="at"> none</span></span>
+<span id="cb11-37"><a href="#cb11-37" tabindex="-1"></a><span class="at">    </span><span class="fu">value_fixed</span><span class="kw">:</span><span class="at"> </span><span class="dv">1</span></span>
+<span id="cb11-38"><a href="#cb11-38" tabindex="-1"></a></span>
+<span id="cb11-39"><a href="#cb11-39" tabindex="-1"></a><span class="fu">l1_models</span><span class="kw">:</span></span>
+<span id="cb11-40"><a href="#cb11-40" tabindex="-1"></a><span class="at">  </span><span class="fu">facehouse</span><span class="kw">:</span></span>
+<span id="cb11-41"><a href="#cb11-41" tabindex="-1"></a><span class="at">    </span><span class="fu">signals</span><span class="kw">:</span></span>
+<span id="cb11-42"><a href="#cb11-42" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> face</span></span>
+<span id="cb11-43"><a href="#cb11-43" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> house</span></span>
+<span id="cb11-44"><a href="#cb11-44" tabindex="-1"></a><span class="at">    </span><span class="fu">contrasts</span><span class="kw">:</span></span>
+<span id="cb11-45"><a href="#cb11-45" tabindex="-1"></a><span class="at">      </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb11-46"><a href="#cb11-46" tabindex="-1"></a></span>
+<span id="cb11-47"><a href="#cb11-47" tabindex="-1"></a><span class="fu">l2_models</span><span class="kw">:</span></span>
+<span id="cb11-48"><a href="#cb11-48" tabindex="-1"></a><span class="at">  </span><span class="fu">l2_id_session</span><span class="kw">:</span></span>
+<span id="cb11-49"><a href="#cb11-49" tabindex="-1"></a><span class="at">    </span><span class="fu">level</span><span class="kw">:</span><span class="at"> </span><span class="dv">2</span></span>
+<span id="cb11-50"><a href="#cb11-50" tabindex="-1"></a><span class="at">    </span><span class="fu">l2_scope</span><span class="kw">:</span><span class="at"> id_session</span></span>
+<span id="cb11-51"><a href="#cb11-51" tabindex="-1"></a><span class="at">    </span><span class="fu">model_formula</span><span class="kw">:</span><span class="at"> ~ stress_label</span></span>
+<span id="cb11-52"><a href="#cb11-52" tabindex="-1"></a><span class="at">    </span><span class="fu">reference_level</span><span class="kw">:</span></span>
+<span id="cb11-53"><a href="#cb11-53" tabindex="-1"></a><span class="at">      </span><span class="fu">stress_label</span><span class="kw">:</span><span class="at"> stress</span></span>
+<span id="cb11-54"><a href="#cb11-54" tabindex="-1"></a><span class="at">    </span><span class="fu">contrasts</span><span class="kw">:</span></span>
+<span id="cb11-55"><a href="#cb11-55" tabindex="-1"></a><span class="at">      </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb11-56"><a href="#cb11-56" tabindex="-1"></a><span class="at">      </span><span class="fu">cond_means</span><span class="kw">:</span></span>
+<span id="cb11-57"><a href="#cb11-57" tabindex="-1"></a><span class="at">        </span><span class="kw">-</span><span class="at"> stress_label</span></span>
+<span id="cb11-58"><a href="#cb11-58" tabindex="-1"></a><span class="at">      </span><span class="fu">pairwise_diffs</span><span class="kw">:</span></span>
+<span id="cb11-59"><a href="#cb11-59" tabindex="-1"></a><span class="at">        </span><span class="kw">-</span><span class="at"> stress_label</span></span>
+<span id="cb11-60"><a href="#cb11-60" tabindex="-1"></a><span class="at">      </span><span class="fu">overall_response</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb11-61"><a href="#cb11-61" tabindex="-1"></a></span>
+<span id="cb11-62"><a href="#cb11-62" tabindex="-1"></a><span class="fu">l3_models</span><span class="kw">:</span></span>
+<span id="cb11-63"><a href="#cb11-63" tabindex="-1"></a><span class="at">  </span><span class="fu">l3_pooled_subject_ev</span><span class="kw">:</span></span>
+<span id="cb11-64"><a href="#cb11-64" tabindex="-1"></a><span class="at">    </span><span class="fu">level</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
+<span id="cb11-65"><a href="#cb11-65" tabindex="-1"></a><span class="at">    </span><span class="fu">l3_input_mode</span><span class="kw">:</span><span class="at"> pooled_sessions_subject_ev</span></span>
+<span id="cb11-66"><a href="#cb11-66" tabindex="-1"></a><span class="at">    </span><span class="fu">execution_backend</span><span class="kw">:</span><span class="at"> fsl</span></span>
+<span id="cb11-67"><a href="#cb11-67" tabindex="-1"></a><span class="at">    </span><span class="fu">producer_backend</span><span class="kw">:</span><span class="at"> fsl</span></span>
+<span id="cb11-68"><a href="#cb11-68" tabindex="-1"></a><span class="at">    </span><span class="fu">model_formula</span><span class="kw">:</span><span class="at"> ~ session_label</span></span>
+<span id="cb11-69"><a href="#cb11-69" tabindex="-1"></a><span class="at">    </span><span class="fu">reference_level</span><span class="kw">:</span></span>
+<span id="cb11-70"><a href="#cb11-70" tabindex="-1"></a><span class="at">      </span><span class="fu">session_label</span><span class="kw">:</span><span class="at"> analgesic</span></span>
+<span id="cb11-71"><a href="#cb11-71" tabindex="-1"></a><span class="at">    </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb11-72"><a href="#cb11-72" tabindex="-1"></a><span class="at">    </span><span class="fu">cond_means</span><span class="kw">:</span></span>
+<span id="cb11-73"><a href="#cb11-73" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
+<span id="cb11-74"><a href="#cb11-74" tabindex="-1"></a><span class="at">    </span><span class="fu">pairwise_diffs</span><span class="kw">:</span></span>
+<span id="cb11-75"><a href="#cb11-75" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
+<span id="cb11-76"><a href="#cb11-76" tabindex="-1"></a><span class="at">    </span><span class="fu">overall_response</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb11-77"><a href="#cb11-77" tabindex="-1"></a></span>
+<span id="cb11-78"><a href="#cb11-78" tabindex="-1"></a><span class="at">  </span><span class="fu">l3_3dlmer_session</span><span class="kw">:</span></span>
+<span id="cb11-79"><a href="#cb11-79" tabindex="-1"></a><span class="at">    </span><span class="fu">level</span><span class="kw">:</span><span class="at"> </span><span class="dv">3</span></span>
+<span id="cb11-80"><a href="#cb11-80" tabindex="-1"></a><span class="at">    </span><span class="fu">l3_input_mode</span><span class="kw">:</span><span class="at"> 3dlmer</span></span>
+<span id="cb11-81"><a href="#cb11-81" tabindex="-1"></a><span class="at">    </span><span class="fu">execution_backend</span><span class="kw">:</span><span class="at"> afni</span></span>
+<span id="cb11-82"><a href="#cb11-82" tabindex="-1"></a><span class="at">    </span><span class="fu">producer_backend</span><span class="kw">:</span><span class="at"> fsl</span></span>
+<span id="cb11-83"><a href="#cb11-83" tabindex="-1"></a><span class="at">    </span><span class="fu">model_formula</span><span class="kw">:</span><span class="at"> ~ session_label</span></span>
+<span id="cb11-84"><a href="#cb11-84" tabindex="-1"></a><span class="at">    </span><span class="fu">random_effects</span><span class="kw">:</span><span class="at"> (1 | Subj)</span></span>
+<span id="cb11-85"><a href="#cb11-85" tabindex="-1"></a><span class="at">    </span><span class="fu">reference_level</span><span class="kw">:</span></span>
+<span id="cb11-86"><a href="#cb11-86" tabindex="-1"></a><span class="at">      </span><span class="fu">session_label</span><span class="kw">:</span><span class="at"> analgesic</span></span>
+<span id="cb11-87"><a href="#cb11-87" tabindex="-1"></a><span class="at">    </span><span class="fu">diagonal</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span>
+<span id="cb11-88"><a href="#cb11-88" tabindex="-1"></a><span class="at">    </span><span class="fu">cond_means</span><span class="kw">:</span></span>
+<span id="cb11-89"><a href="#cb11-89" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
+<span id="cb11-90"><a href="#cb11-90" tabindex="-1"></a><span class="at">    </span><span class="fu">pairwise_diffs</span><span class="kw">:</span></span>
+<span id="cb11-91"><a href="#cb11-91" tabindex="-1"></a><span class="at">      </span><span class="kw">-</span><span class="at"> session_label</span></span>
+<span id="cb11-92"><a href="#cb11-92" tabindex="-1"></a><span class="at">    </span><span class="fu">overall_response</span><span class="kw">:</span><span class="at"> </span><span class="ch">true</span></span></code></pre></div>
 <p>This example demonstrates the current longitudinal pattern: keep runs nested within subject-session at Level 2 (<code>l2_scope: id_session</code>), then fit either an FSL-native session model with subject explanatory variables or an AFNI <code>3dLMEr</code> model using FSL-produced Level 2 inputs.</p>
 </div>
 <div class="section level2">
@@ -352,7 +364,7 @@
 <span>  <span class="va">glm_pipeline.sqlite</span>      <span class="co"># job tracking database</span></span></code></pre>
 <p>The pipeline writes backend preflight information before submission, then tracks submitted jobs through the SQLite database. <code><a href="reference/diagnose_pipeline.html">diagnose_pipeline()</a></code> summarizes the job tree and helps locate failed or incomplete stages.</p>
 <p>FSL group models can include an <code>inference</code> configuration to run pTFCE automatically after L3 estimation:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">gpa</span><span class="op">$</span><span class="va">l3_models</span><span class="op">$</span><span class="va">models</span><span class="op">$</span><span class="va">group</span><span class="op">$</span><span class="va">inference</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fwe_spec.html">fwe_spec</a></span><span class="op">(</span></span>
 <span>  <span class="st">"group_ptfce"</span>, targets <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>l3_model <span class="op">=</span> <span class="st">"group"</span><span class="op">)</span>,</span>
 <span>  fwe_alpha <span class="op">=</span> <span class="fl">0.05</span>, two_sided <span class="op">=</span> <span class="cn">TRUE</span></span>

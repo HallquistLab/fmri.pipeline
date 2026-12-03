@@ -34,8 +34,9 @@ cluster_job_submit(
   Which scheduler to use for job submission. Options are 'qsub',
   'torque', 'sbatch', 'slurm', or 'sh'. The terms 'qsub' and 'torque'
   are aliases (where 'torque' submits via the qsub command). Likewise
-  for 'sbatch' and 'slurm'. The scheduler 'sh' does not submit to any
-  scheduler at all, but instead executes the command immediately via sh.
+  for 'sbatch' and 'slurm'. The scheduler 'sh' executes the command
+  locally. It uses Bash for scripts with a Bash shebang and sh for other
+  shell scripts.
 
 - sched_args:
 

@@ -215,7 +215,10 @@ setup_glm_pipeline(
 
 - parallel:
 
-  Parallelization and scheduler settings.
+  Parallelization, scheduler, and compute environment settings. Supply
+  shell commands in `parallel$compute_environment` or use
+  [`setup_compute_environment`](https://hallquistlab.github.io/fmri.pipeline/reference/setup_compute_environment.md)
+  after creating the analysis object.
 
 - additional:
 

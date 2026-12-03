@@ -63,6 +63,15 @@ run_glm_pipeline(
 
   run configured FWE correction after the selected L3 models finish.
 
+## Details
+
+R and the selected GLM engines must be available after running the
+commands configured with
+[`setup_compute_environment`](https://hallquistlab.github.io/fmri.pipeline/reference/setup_compute_environment.md).
+A preliminary check warns about missing software on the submission host.
+The first job enforces the requirements in the execution environment on
+every run.
+
 ## See also
 
 [`setup_glm_pipeline`](https://hallquistlab.github.io/fmri.pipeline/reference/setup_glm_pipeline.md),
