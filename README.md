@@ -4,7 +4,7 @@
 
 The package is built around a single analysis object, usually called `gpa`, that stores the input tables, model specifications, output locations, backend choices, scheduler settings, and job-tracking state for one analysis.
 
-Current package version: `0.5`.
+Current package version: `0.5-1`.
 
 ## Why this package exists
 
