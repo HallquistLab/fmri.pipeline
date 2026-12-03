@@ -8,8 +8,8 @@
 #'      case of conflicts, the directives passed with \code{sched_args} will take precedence.
 #' @param scheduler Which scheduler to use for job submission. Options are 'qsub', 'torque', 'sbatch', 'slurm', or 'sh'.
 #'      The terms 'qsub' and 'torque' are aliases (where 'torque' submits via the qsub command). Likewise for 'sbatch'
-#'      and 'slurm'. The scheduler 'sh' does not submit to any scheduler at all, but instead executes the command
-#'      immediately via sh.
+#'      and 'slurm'. The scheduler 'sh' executes the command locally. It uses Bash for scripts with
+#'      a Bash shebang and sh for other shell scripts.
 #' @param sched_args A character vector of arguments to be included in the scheduling command. On TORQUE, these
 #'      will typically begin with '-l' such as '-l wall_time=10:00:00'.
 #' @param env_variables A named character vector containing environment variables and their values to be passed
@@ -143,7 +143,8 @@ cluster_job_submit <- function(script, scheduler="slurm", sched_args=NULL,
     if (grepl(".+\\.R$", script, ignore.case = TRUE)) {
       bin <- "Rscript --vanilla"
     } else {
-      bin <- "sh"
+      shebang <- readLines(script, n = 1L, warn = FALSE)
+      bin <- if (any(grepl("^#![[:space:]]*([^[:space:]]*/)?(env[[:space:]]+)?bash([[:space:]]|$)", shebang))) "bash" else "sh"
     }
 
     # for local scheduler, we need to hold jobs manually by waiting for relevant parents to complete
@@ -154,7 +155,7 @@ cluster_job_submit <- function(script, scheduler="slurm", sched_args=NULL,
     }
 
     # for direct execution, need to pass environment variables by prepending
-    cmd <- paste(env_variables, bin, script)
+    cmd <- paste(env_variables, bin, shQuote(script))
     if (isTRUE(echo)) cat(cmd, "\n") # echo command to terminal
     # submit the job script and return the jobid by forking to background and returning PID
     jobres <- system(paste(cmd, ">", sub_stdout, "2>", sub_stderr, "& echo $! >", sub_pid), wait = FALSE)

@@ -9,7 +9,7 @@ setup_compute_environment(gpa, preselect_action = NULL)
 \arguments{
 \item{gpa}{a \code{glm_pipeline_arguments} object}
 
-\item{preselect_action}{optional menu action to apply without prompting.}
+\item{preselect_action}{Set to \code{0L} or \code{5L} to return without prompting.}
 }
 \value{
 a modified gpa object containing settings for the compute environment
@@ -18,9 +18,21 @@ a modified gpa object containing settings for the compute environment
 Configure the compute environment for pipeline jobs
 }
 \details{
-Set shell initialization commands in \code{gpa$parallel$compute_environment}.
-  Use \code{global} for commands shared by all jobs and the \code{fsl},
-  \code{afni}, or \code{spm} entry for commands specific to an engine.
-  For SPM, make the configured MATLAB-compatible executable available here
-  and set the SPM installation path in \code{gpa$glm_settings$spm$spm_path}.
+Call this function after creating the analysis with
+\code{\link{setup_glm_pipeline}} and before submitting jobs with
+\code{\link{run_glm_pipeline}}. Add your site's setup commands in the menu,
+choose Finish setup, and keep the returned object. In a script, supply the
+same named list as \code{parallel$compute_environment} in
+\code{setup_glm_pipeline()}. The \code{global} commands run first in
+every job. Use \code{r}, \code{fsl}, \code{afni}, and \code{spm} for
+software-specific commands. Leave entries empty if the software is already
+available to job shells. For SPM, also set the installation path in
+\code{gpa$glm_settings$spm$spm_path}. The pipeline checks the required
+software before submitting jobs.
+}
+\examples{
+\dontrun{
+# After creating gpa with setup_glm_pipeline()
+gpa <- setup_compute_environment(gpa)
+}
 }

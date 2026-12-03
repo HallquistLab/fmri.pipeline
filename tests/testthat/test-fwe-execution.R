@@ -48,6 +48,7 @@ test_that("pTFCE commands retain structured arguments for local execution", {
 })
 
 test_that("local pTFCE execution refreshes artifacts and task completion", {
+  local_fwe_test_package()
   root <- tempfile("fwe_execute_local_")
   gpa <- make_fwe_execution_test_gpa(root)
   worker <- make_fake_ptfce_worker(root)
@@ -117,6 +118,7 @@ test_that("blocked FWE tasks can be rejected or explicitly skipped", {
 })
 
 test_that("local execution failures return an inspectable run report", {
+  local_fwe_test_package()
   root <- tempfile("fwe_execute_failure_")
   gpa <- make_fwe_execution_test_gpa(root)
   worker <- make_fake_ptfce_worker(root, fail = TRUE)

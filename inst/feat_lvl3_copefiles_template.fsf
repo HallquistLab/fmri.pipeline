@@ -226,7 +226,7 @@ set fmri(regstandard_yn) 1
 set fmri(alternateReference_yn) 0
 
 # Standard image
-set fmri(regstandard) "/proj/mnhallqlab/sw/fsl-6.0.4/data/standard/MNI152_T1_2mm_brain"
+set fmri(regstandard) "$::env(FSLDIR)/data/standard/MNI152_T1_2mm_brain"
 
 # Search space for registration to standard space
 # 0   : No search

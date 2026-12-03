@@ -132,7 +132,9 @@ The default AFNI estimator is REML. Configure SPM with your local installation p
 
 \item{confound_settings}{Confound-file and censoring settings.}
 
-\item{parallel}{Parallelization and scheduler settings.}
+\item{parallel}{Parallelization, scheduler, and compute environment settings.
+Supply shell commands in \code{parallel$compute_environment} or use
+\code{\link{setup_compute_environment}} after creating the analysis object.}
 
 \item{additional}{A list of additional metadata that will be added to the \code{glm.pipeline} object returned
 by the function. This can be useful if there are other identifiers that you want for long-term storage or

@@ -17,6 +17,9 @@
 #'   fits the named group model with AFNI using FSL contrast maps. These overrides take
 #'   precedence over the model's \code{execution_backend} and \code{producer_backend}.
 #' @param run_fwe run configured FWE correction after the selected L3 models finish.
+#' @details R and the selected GLM engines must be available after running the commands
+#'   configured with \code{\link{setup_compute_environment}}. The pipeline validates
+#'   these requirements before submitting jobs.
 #' @seealso \code{\link{setup_glm_pipeline}}, \code{vignette("glm-engines", package = "fmri.pipeline")}
 #' @importFrom checkmate assert_string assert_class assert_subset assert_integerish
 #' @importFrom stats setNames
@@ -203,6 +206,9 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   }
   validate_pipeline_fwe(gpa, fwe_specs, automatic = TRUE)
 
+  selected_l3_models <- as.character(model_list$l3_model_names)
+  validate_pipeline_compute_environment(gpa, l3_model_names = selected_l3_models, initialize_spm = FALSE)
+
   batch_id <- uuid::UUIDgenerate()
   if (is.null(gpa$batch_run)) gpa$batch_run <- list()
 
@@ -218,6 +224,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   ))
   # Replace the selected corrections; modifyList would retain older entries.
   gpa$batch_run$fwe_specs <- fwe_specs
+  gpa$batch_run$l3_model_names <- selected_l3_models
   gpa$output_locations$active_batch_directory <- batch_directory
   gpa_cache <- file.path(batch_directory, "run_pipeline_cache.RData")
   save(gpa, file=gpa_cache)
@@ -229,7 +236,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
     n_nodes = 1, n_cpus = 1, wall_time = gpa$parallel$finalize_time,
     mem_total = "16G",
     r_code = "gpa <- finalize_pipeline_configuration(gpa)", r_packages = "fmri.pipeline",
-    batch_code = get_compute_environment(gpa),
+    batch_code = c("set -e", get_compute_environment(gpa, c("r", execution_backend_names))),
     scheduler_options = gpa$parallel$sched_args,
     sqlite_db = gpa$output_locations$sqlite_db
   )

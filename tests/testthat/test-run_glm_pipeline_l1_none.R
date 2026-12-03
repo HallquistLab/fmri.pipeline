@@ -44,6 +44,7 @@ test_that("run_glm_pipeline tolerates l1 none selection", {
       l2_model_names = "l2_model1",
       l3_model_names = "l3_model1"
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = mock_job),
     R_batch_sequence = list(new = mock_sequence),
     .package = "fmri.pipeline"

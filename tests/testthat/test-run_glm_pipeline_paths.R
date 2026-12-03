@@ -71,6 +71,23 @@ make_model_list <- function(l1 = NULL, l2 = NULL, l3 = NULL) {
   )
 }
 
+test_that("a missing compute environment prevents batch creation for finalized analyses", {
+  skip_on_os("windows")
+  gpa <- create_mock_gpa(include_l1_models = TRUE)
+  gpa$glm_software <- "fsl"
+  gpa$finalize_complete <- TRUE
+  gpa$output_locations$scheduler_scripts <- withr::local_tempdir()
+  gpa$parallel$compute_environment <- list(
+    global = paste0("export PATH=", shQuote(withr::local_tempdir()))
+  )
+
+  expect_error(
+    run_glm_pipeline(gpa, l1_model_names = "model1", l2_model_names = "none", l3_model_names = "none"),
+    "Required executable missing: feat"
+  )
+  expect_length(list.files(gpa$output_locations$scheduler_scripts), 0L)
+})
+
 test_that("L1 none + L3 requested waits for split_backend_caches", {
   gpa <- create_mock_gpa(include_l1_models = TRUE, include_l2_models = TRUE, include_l3_models = TRUE)
   gpa$glm_software <- "fsl"
@@ -85,11 +102,13 @@ test_that("L1 none + L3 requested waits for split_backend_caches", {
     l3_setup_run_time = "0:10:00",
     fsl = list(l1_feat_alljobs_time = "0:10:00")
   ))
+  gpa$parallel$compute_environment <- list(r = "load-site-r", fsl = "load-site-fsl", afni = "load-site-afni")
   gpa$glm_backend_specs <- make_test_backend_specs()
 
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = NULL, l3_model_names = "l3_model1"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -97,6 +116,8 @@ test_that("L1 none + L3 requested waits for split_backend_caches", {
 
   jobs <- flatten_jobs(store$joblist)
   expect_true(length(jobs) > 0L, info = "No jobs were captured; check backend resolution and mock binding setup.")
+  finalize_job <- jobs[[which(vapply(jobs, function(j) j$job_name == "finalize_configuration", logical(1)))]]
+  expect_identical(finalize_job$batch_code, c("set -e", "load-site-fsl", "load-site-r"))
   split_job <- jobs[vapply(jobs, function(j) j$job_name == "split_backend_caches", logical(1))]
   l3_job <- jobs[vapply(jobs, function(j) j$job_name == "setup_run_l3_fsl", logical(1))]
 
@@ -126,6 +147,7 @@ test_that("L1 none + L2 requested waits for split_backend_caches", {
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "l2_model1", l3_model_names = "none"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -166,6 +188,7 @@ test_that("FSL L3 waits for backend-specific FSL L2 producer job", {
       l2_model_names = "l2_model1",
       l3_model_names = "l3_model1"
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -200,6 +223,7 @@ test_that("L2 requested but cannot run completes without L2 job", {
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "l2_model1", l3_model_names = "none"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -242,6 +266,7 @@ test_that("AFNI L3 multi-run path schedules FSL prerequisites and cache sync", {
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -291,6 +316,7 @@ test_that("SPM multi-run L3 path uses L1 concat outputs without standalone L2", 
       l2_model_names = NULL,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -341,6 +367,7 @@ test_that("run_glm_pipeline honors per-level backend selection", {
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -387,6 +414,7 @@ test_that("run_glm_pipeline honors model-specific execution backend overrides", 
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -437,6 +465,7 @@ test_that("run_glm_pipeline emits backend preflight report for resolved mixed ba
       report_store$report <- report
       invisible(report)
     },
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -470,6 +499,7 @@ test_that("No L3 requested completes without L3 job", {
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "l2_model1", l3_model_names = "none"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -511,6 +541,7 @@ test_that("AFNI-only pipeline schedules L1 and L3 without FSL or standalone L2",
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -583,6 +614,7 @@ test_that("run_glm_pipeline schedules ordinary AFNI group GLMs", {
       l2_model_names = "l2_model1",
       l3_model_names = "l3_model1"
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -606,6 +638,7 @@ test_that("single-run AFNI groups with FSL producers schedule both L1 engines", 
   store <- new.env(parent = emptyenv())
   testthat::with_mocked_bindings(
     run_glm_pipeline(gpa, l1_model_names = "model1", l2_model_names = "none", l3_model_names = "l3_model1"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)), .package = "fmri.pipeline")
   jobs <- flatten_jobs(store$joblist)
@@ -631,6 +664,7 @@ test_that("configured inference waits for collected L3 outputs and supports opt-
   invoke <- function(enabled, l3 = "l3_model1") {
     testthat::with_mocked_bindings(
       run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "none", l3_model_names = l3, run_fwe = enabled),
+      validate_pipeline_compute_environment = function(...) NULL,
       R_batch_job = list(new = make_mock_job_new()),
       R_batch_sequence = list(new = make_mock_sequence_new(store)),
       .package = "fmri.pipeline")

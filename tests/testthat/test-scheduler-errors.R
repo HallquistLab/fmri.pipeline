@@ -64,6 +64,19 @@ test_that("successful submission preserves the job id and command metadata", {
   expect_match(attr(result, "cmd"), "sbatch")
 })
 
+test_that("local submission uses Bash for scripts with a Bash shebang", {
+  script <- file.path(withr::local_tempdir(), "batch job.sh")
+  local_mocked_bindings(system = function(...) 0L, .package = "fmri.pipeline")
+
+  writeLines(c("#!/bin/bash", "exit 0"), script)
+  result <- cluster_job_submit(script, scheduler = "local", echo = FALSE)
+  expect_identical(trimws(attr(result, "cmd")), paste("bash", shQuote(script)))
+
+  writeLines(c("#!/bin/sh", "exit 0"), script)
+  result <- cluster_job_submit(script, scheduler = "local", echo = FALSE)
+  expect_identical(trimws(attr(result, "cmd")), paste("sh", shQuote(script)))
+})
+
 test_that("unit tests reject unmocked scheduler submission", {
   script <- tempfile()
   writeLines("exit 0", script)

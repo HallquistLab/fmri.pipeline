@@ -115,10 +115,6 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
     dir.create(spm_output_directory, recursive = TRUE)
   }
 
-  if (is.null(gpa$parallel$compute_environment$spm) || length(gpa$parallel$compute_environment$spm) == 0L) {
-    lg$warn("No SPM compute environment configured. MATLAB/Octave may not be available on compute nodes.")
-  }
-
   matlab_cmd <- gpa$glm_settings$spm$matlab_cmd
   if (is.null(matlab_cmd) || !nzchar(matlab_cmd)) matlab_cmd <- "matlab"
   matlab_args <- gpa$glm_settings$spm$matlab_args

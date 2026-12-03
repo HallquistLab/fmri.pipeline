@@ -77,7 +77,7 @@ spm_l3_model <- function(l3_df = NULL, gpa, execute_spm = FALSE, model_type = NU
     estimation_method = "Classical",
     write_residuals = FALSE,
     print_spm_run_instructions = FALSE,
-    spm_path = "/gpfs/group/mnh5174/default/lab_resources/spm12",
+    spm_path = NULL,
     matlab_cmd = "matlab",
     matlab_args = "-batch",
     force_l3_creation = FALSE

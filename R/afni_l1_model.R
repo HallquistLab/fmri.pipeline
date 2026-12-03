@@ -166,9 +166,10 @@ test_afni_glm_compute_environment <- function(gpa) {
   on.exit(unlink(script), add = TRUE)
   writeLines(c("#!/bin/bash", "set -e", get_compute_environment(gpa, "afni"),
     sprintf("command -v %s >/dev/null || { echo 'Required AFNI executable missing: %s'; exit 1; }", required, required)), script)
-  output <- system2("bash", shQuote(script), stdout = TRUE, stderr = TRUE)
+  output <- suppressWarnings(system2("bash", shQuote(script), stdout = TRUE, stderr = TRUE))
   if (!is.null(attr(output, "status")) && attr(output, "status") != 0L) {
-    stop("AFNI GLM compute environment failed: ", paste(output, collapse = "\n"), call. = FALSE)
+    stop("AFNI GLM compute environment failed. Check parallel$compute_environment$afni.\n",
+      paste(output, collapse = "\n"), call. = FALSE)
   }
   invisible(TRUE)
 }

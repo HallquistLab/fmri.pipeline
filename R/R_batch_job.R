@@ -75,7 +75,7 @@ R_batch_job <- R6::R6Class("batch_job",
 
     # write the sbatch, pbs, or local bash script
     write_batch_file = function() {
-      syntax <- c("#!/bin/sh")
+      syntax <- c("#!/bin/bash")
 
       if (self$scheduler %in% c("slurm", "sbatch")) {
         mem_string <- NULL

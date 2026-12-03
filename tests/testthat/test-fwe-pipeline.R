@@ -52,6 +52,7 @@ test_that("pipeline correction selects requested models and validates their back
 })
 
 test_that("correction-only execution collects results without estimating GLMs", {
+  local_fwe_test_package()
   root <- tempfile("fwe_only_")
   gpa <- make_fwe_execution_test_gpa(root)
   gpa$glm_software <- "fsl"
@@ -66,6 +67,7 @@ test_that("correction-only execution collects results without estimating GLMs", 
 })
 
 test_that("failed inference persists separate status while leaving GLM state intact", {
+  local_fwe_test_package()
   root <- tempfile("fwe_pipeline_failure_")
   gpa <- make_fwe_execution_test_gpa(root)
   gpa$glm_software <- "fsl"
