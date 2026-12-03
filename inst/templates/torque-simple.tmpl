@@ -27,6 +27,7 @@
 #PBS -l <%= opts %>
 <% } %>
 
+set -e
 ## User compute environment setup (e.g., module load commands)
 <% if (!is.null(resources$compute_environment)) { 
   cat(resources$compute_environment, sep="\n")

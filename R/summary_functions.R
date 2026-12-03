@@ -66,14 +66,12 @@ summary.glm_pipeline_arguments <- function(object, ...) {
           cat("  -  Feat CPUs per Job: ", gpa$parallel$fsl$l3_feat_cpusperjob, "\n")
           # Compute Environment Info
           cat("--------\n Computing Environment: \n")
-          cat(" Global:\n")
-          cat("  -  ", gpa$parallel$compute_environment$global, "\n")
-          cat(" R:\n")
-          cat("  -  ", gpa$parallel$compute_environment$r[2], "\n")
-          cat(" FSL:\n")
-          cat("  -  ", gpa$parallel$compute_environment$fsl[2], "\n")
-          cat(" AFNI:\n")
-          cat("  -  ", gpa$parallel$compute_environment$afni[2], "\n")
+          labels <- c(global = "Global", r = "R", fsl = "FSL", afni = "AFNI", spm = "SPM")
+          for (section in names(labels)) {
+            commands <- gpa$parallel$compute_environment[[section]]
+            if (!length(commands)) commands <- "(no setup commands)"
+            cat(" ", labels[[section]], ":\n", paste0("  -  ", commands, "\n"), sep = "")
+          }
           # Output Directory and System Info
           cat("--------\n System Info: \n")
           cat(" -  Output Directory: ", gpa$output_directory[1], "\n")

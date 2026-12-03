@@ -169,187 +169,124 @@ get_compute_environment <- function(gpa, what="all") {
   return(compute_string)
 }
 
-gpa_uses_3dlmer <- function(gpa) {
-  if (is.null(gpa$l3_models) || !is.list(gpa$l3_models) || is.null(gpa$l3_models$models)) {
-    return(FALSE)
-  }
-
-  modes <- vapply(
-    gpa$l3_models$models,
-    function(mm) {
-      mode <- mm$l3_input_mode
-      if (is.null(mode) || length(mode) == 0L || is.na(mode[1L])) return("")
-      tolower(trimws(as.character(mode[1L])))
-    },
-    character(1)
-  )
-
-  any(modes == "3dlmer")
+# Workers collect model exit codes themselves after their setup has succeeded.
+worker_setup_commands <- function(commands) {
+  if (!length(commands)) return(character())
+  c("set -e", commands, "set +e")
 }
 
-# write a small test script for the programs used in the compute environment
-# currently capable of testing FSL, R, and AFNI
-test_compute_environment <- function(gpa, what="all", stop_on_fail=TRUE) {
-  #"set -x",
+gpa_uses_3dlmer <- function(gpa, l3_model_names = NULL) {
+  if (!is.list(gpa$l3_models)) return(FALSE)
+  models <- gpa$l3_models$models
+  if (!is.list(models)) return(FALSE)
+  if (!is.null(l3_model_names)) models <- models[l3_model_names]
+  any(vapply(models, function(model) {
+    identical(normalize_l3_input_mode(model$l3_input_mode), "3dlmer")
+  }, logical(1)))
+}
+
+validate_pipeline_compute_environment <- function(gpa, l3_model_names = NULL, initialize_spm = TRUE) {
+  what <- c("r", gpa$glm_software)
+  test_compute_environment(gpa, what, l3_model_names = l3_model_names)
+  if ("afni" %in% what) test_afni_glm_compute_environment(gpa)
+  if ("spm" %in% what) test_spm_compute_environment(gpa, initialize = initialize_spm)
+  invisible(TRUE)
+}
+
+# Check the same non-interactive Bash environment used by pipeline job scripts.
+test_compute_environment <- function(gpa, what = "all", stop_on_fail = TRUE, l3_model_names = NULL) {
   what <- unique(tolower(what))
-  uses_3dlmer <- gpa_uses_3dlmer(gpa)
-  if (isTRUE(uses_3dlmer) && any(what %in% c("all", "afni"))) {
-    what <- unique(c(what, "r"))
-  }
+  if ("all" %in% what) what <- c("r", "fsl", "afni", "spm")
+  uses_3dlmer <- "afni" %in% what && gpa_uses_3dlmer(gpa, l3_model_names)
+  if (uses_3dlmer) what <- union(what, "r")
 
-  prog_str <- c(
-    "#!/bin/bash", "checks_passed=1", "",
-    "echo 'Checking the compute environment settings'",
-    "echo '-----------------------------------------'",
-    get_compute_environment(gpa, what = what)
-  )
-
-  if (any(what %in% c("all", "afni"))) {
-    prog_str <- c(
-      prog_str,
-      "afni_loc=$(command -v afni)
-      [ $? -eq 0 ] && afni_exists=1 || afni_exists=0
-      if [ $afni_exists -eq 0 ]; then
-        echo 'Cannot find afni!'
-        checks_passed=0
-      else
-        echo \"afni found: ${afni_loc}\"
-      fi"
-    )
-
-    if (isTRUE(uses_3dlmer)) {
-      prog_str <- c(
-        prog_str,
-        "lmer_loc=$(command -v 3dLMEr)
-        [ $? -eq 0 ] && lmer_exists=1 || lmer_exists=0
-        if [ $lmer_exists -eq 0 ]; then
-          echo 'Cannot find 3dLMEr, which is required by l3_input_mode=3dlmer models!'
-          checks_passed=0
-        else
-          echo \"3dLMEr found: ${lmer_loc}\"
-        fi"
-      )
-    }
-  }
-
-  if (any(what %in% c("all", "fsl"))) {
-    prog_str <- c(
-      prog_str,
-      "feat_loc=$(command -v feat)
-      [ $? -eq 0 ] && feat_exists=1 || feat_exists=0
-      if [ $feat_exists -eq 0 ]; then
-        echo 'Cannot find FSL feat!'
-        checks_passed=0
-      else
-        echo \"feat found: ${feat_loc}\"
-      fi
-      if [ -n \"$FSLDIR\" ]; then
-        echo \"FSLDIR set: $FSLDIR\"
-      else
-        echo 'FSLDIR is not set. This is necessary for FSL setup.'
-        checks_passed=0
-      fi
-      "
-    )
-  }
-
-  if (any(what %in% c("all", "r"))) {
-    prog_str <- c(
-      prog_str,
-      "r_loc=$(command -v R)
-      [ $? -eq 0 ] && r_exists=1 || r_exists=0
-      if [ $r_exists -eq 0 ]; then
-        echo 'Cannot find R!'
-        checks_passed=0
-      else
-        echo \"R found: ${r_loc}\"
-      fi
-      "
-    )
-  }
-
-  if (isTRUE(uses_3dlmer) && any(what %in% c("all", "afni", "r"))) {
-    lmer_r_packages <- NULL
-    if (!is.null(gpa$glm_settings) && !is.null(gpa$glm_settings$afni)) {
-      lmer_r_packages <- gpa$glm_settings$afni$lmer_r_packages
-    }
-    if (is.null(lmer_r_packages) || length(lmer_r_packages) == 0L) {
-      lmer_r_packages <- c("lme4", "lmerTest", "phia", "snow")
-    }
-    lmer_r_packages <- unique(as.character(lmer_r_packages))
-    lmer_r_packages <- lmer_r_packages[nzchar(lmer_r_packages)]
-    lmer_pkg_expr <- paste(shQuote(lmer_r_packages), collapse = ", ")
-    prog_str <- c(
-      prog_str,
-      sprintf(
-        "rscript_loc=$(command -v Rscript)
-        [ $? -eq 0 ] && rscript_exists=1 || rscript_exists=0
-        if [ $rscript_exists -eq 0 ]; then
-          echo 'Cannot find Rscript for AFNI 3dLMEr R package checks!'
-          checks_passed=0
-        else
-          echo \"Rscript found for AFNI 3dLMEr checks: ${rscript_loc}\"
-          Rscript -e \"pkgs <- c(%s); missing <- pkgs[!vapply(pkgs, function(pkg) requireNamespace(pkg, quietly = TRUE), logical(1))]; if (length(missing)) stop('Missing R package(s) needed by AFNI 3dLMEr: ', paste(missing, collapse = ', ')); cat('AFNI 3dLMEr R package check passed: ', paste(pkgs, collapse = ', '), '\\n', sep = '')\"
-          if [ $? -ne 0 ]; then
-            checks_passed=0
-          fi
-        fi",
-        lmer_pkg_expr
-      )
-    )
-  }
-
-  if (any(what %in% c("all", "spm")) && "spm" %in% gpa$glm_software) {
+  required <- character(0)
+  if ("r" %in% what) required <- c(required, "R", "Rscript")
+  if ("fsl" %in% what) required <- c(required, "feat", "feat_model", "imtest", "imcp", "slicer", "pngappend")
+  if ("afni" %in% what) required <- c(required, "afni")
+  if (uses_3dlmer) required <- c(required, "3dLMEr")
+  if ("spm" %in% what && "spm" %in% gpa$glm_software) {
     matlab_cmd <- gpa$glm_settings$spm$matlab_cmd
     if (is.null(matlab_cmd) || !nzchar(matlab_cmd)) matlab_cmd <- "matlab"
-    prog_str <- c(
-      prog_str,
-      sprintf(
-        "%s_loc=$(command -v %s)\n      [ $? -eq 0 ] && %s_exists=1 || %s_exists=0\n      if [ $%s_exists -eq 0 ]; then\n        echo 'Cannot find %s!'\n        checks_passed=0\n      else\n        echo \"%s found: ${%s_loc}\"\n      fi",
-        matlab_cmd, matlab_cmd, matlab_cmd, matlab_cmd, matlab_cmd, matlab_cmd, matlab_cmd, matlab_cmd
-      )
+    required <- c(required, matlab_cmd)
+  }
+
+  script <- c(
+    "set -e",
+    "trap 'echo \"A compute environment setup command failed: $BASH_COMMAND\" >&2' ERR",
+    get_compute_environment(gpa, what),
+    "trap - ERR",
+    "checks_passed=1",
+    "check_executable() {",
+    "  if location=$(command -v \"$1\"); then",
+    "    printf '%s found at %s\\n' \"$1\" \"$location\"",
+    "  else",
+    "    printf 'Required executable missing: %s\\n' \"$1\" >&2",
+    "    checks_passed=0",
+    "  fi",
+    "}",
+    if (length(required)) paste("check_executable", shQuote(required))
+  )
+
+  if ("fsl" %in% what) {
+    script <- c(script,
+      'if ! "$BASH" -c \'[ -n "${FSLDIR:-}" ] && [ -d "$FSLDIR" ]\'; then',
+      "  echo 'FSLDIR must be exported and point to the FSL installation directory.' >&2",
+      "  checks_passed=0",
+      "fi"
     )
   }
 
-  prog_str <- c(
-    prog_str,
-    "
-    if [ $checks_passed -eq 0 ]; then
-      echo 'One or more checks failed.'
-      exit 1
-    else
-      echo 'All checks passed. Please still verify that the program locations match your expectations!'
-    fi
-    "
-  )
+  if ("r" %in% what) {
+    packages <- "fmri.pipeline"
+    if (uses_3dlmer) {
+      lmer_packages <- gpa$glm_settings$afni$lmer_r_packages
+      if (!length(lmer_packages)) lmer_packages <- c("lme4", "lmerTest", "phia", "snow")
+      packages <- unique(c(packages, lmer_packages[nzchar(lmer_packages)]))
+    }
+    check_packages <- sprintf(
+      paste0("pkgs <- c(%s); ",
+        "missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]; ",
+        "if (length(missing)) stop('R packages unavailable: ', paste(missing, collapse = ', '))"),
+      paste(encodeString(packages, quote = '"'), collapse = ", ")
+    )
+    script <- c(script, paste("if command -v Rscript >/dev/null && ! Rscript -e", shQuote(check_packages), "; then"),
+      "  checks_passed=0", "fi")
+  }
 
-  check_script <- tempfile(pattern="chk")
-  writeLines(prog_str, check_script)
-  res <- suppressWarnings(system(paste("bash -lc", shQuote(paste("source", check_script))), intern = TRUE))
-  cat(res, sep = "\n")
-  exit_code <- attr(res, "status")
-  if ("spm" %in% gpa$glm_software && isTRUE(gpa$glm_settings$spm$require_matlab)) {
-    matlab_cmd <- gpa$glm_settings$spm$matlab_cmd
-    if (is.null(matlab_cmd) || !nzchar(matlab_cmd)) matlab_cmd <- "matlab"
-    if (!is.null(exit_code) && exit_code != 0L) {
-      stop(sprintf("MATLAB command '%s' not available; spm.require_matlab is TRUE.", matlab_cmd))
-    }
+  passed <- "Compute environment checks passed."
+  script <- c(script, 'if [ "$checks_passed" -eq 0 ]; then exit 1; fi', paste("echo", shQuote(passed)))
+  check_script <- tempfile(fileext = ".sh")
+  on.exit(unlink(check_script), add = TRUE)
+  writeLines(script, check_script)
+  output <- suppressWarnings(system2("bash", shQuote(check_script), stdout = TRUE, stderr = TRUE))
+  if (!is.null(attr(output, "status")) || !identical(tail(output, 1L), passed)) {
+    msg <- paste(c(
+      "Compute environment check failed. Configure parallel$compute_environment or use setup_compute_environment().",
+      output
+    ), collapse = "\n")
+    if (stop_on_fail) stop(msg, call. = FALSE)
+    warning(msg, call. = FALSE)
+    return(invisible(FALSE))
   }
-  if (!is.null(exit_code) && exit_code == 1) {
-    if (stop_on_fail) {
-      stop("One or more problems were detected in the compute environment. Setup cannot continue.")
-    } else {
-      warning("One or more problems were detected in the compute environment. The pipeline may fail if these are not resolved.")
-    }
-  }
+
+  invisible(TRUE)
 }
 
-# Local SPM test using the configured MATLAB/Octave command and compute environment.
-# This is intended to catch missing SPM paths before submitting jobs.
-test_spm_compute_environment <- function(gpa, stop_on_fail = TRUE) {
+# Validate the SPM path on the submission host and initialize SPM during finalization.
+test_spm_compute_environment <- function(gpa, stop_on_fail = TRUE, initialize = TRUE) {
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
   checkmate::assert_logical(stop_on_fail, len = 1L)
   lg <- lgr::get_logger("glm_pipeline/test_spm_compute_environment")
+
+  spm_path <- gpa$glm_settings$spm$spm_path
+  if (!checkmate::test_string(spm_path, min.chars = 1L) ||
+      !checkmate::test_file_exists(file.path(spm_path, "spm.m"), access = "r")) {
+    msg <- "Set glm_settings$spm$spm_path to an SPM installation directory containing a readable spm.m."
+    if (stop_on_fail) stop(msg, call. = FALSE) else warning(msg, call. = FALSE)
+    return(invisible(FALSE))
+  }
+  if (!initialize) return(invisible(TRUE))
 
   matlab_cmd <- gpa$glm_settings$spm$matlab_cmd
   if (is.null(matlab_cmd) || !nzchar(matlab_cmd)) matlab_cmd <- "matlab"
@@ -360,34 +297,21 @@ test_spm_compute_environment <- function(gpa, stop_on_fail = TRUE) {
     matlab_timeout <- 120
   }
 
-  spm_path <- gpa$glm_settings$spm$spm_path
-  if (is.null(spm_path) || !nzchar(spm_path)) {
-    msg <- "spm_path is not set; cannot validate SPM availability."
-    if (stop_on_fail) stop(msg) else warning(msg)
-    return(invisible(FALSE))
-  }
-
   compute_env <- get_compute_environment(gpa, c("spm"))
   spm_cmd <- paste0(
     "try; ",
-    "addpath('", spm_path, "'); ",
+    "addpath('", gsub("'", "''", spm_path, fixed = TRUE), "'); ",
     "spm('defaults','fmri'); ",
     "spm_get_defaults('cmdline',1); ",
     "spm_jobman('initcfg'); ",
     "catch ME; disp(getReport(ME,'extended')); exit(1); end; exit(0);"
   )
-  matlab_call <- paste(matlab_cmd, matlab_args, shQuote(spm_cmd))
-  cmd <- if (!is.null(compute_env) && length(compute_env) > 0L) {
-    paste(c(compute_env, matlab_call), collapse = " && ")
-  } else {
-    matlab_call
-  }
+  matlab_call <- paste(shQuote(matlab_cmd), matlab_args, shQuote(spm_cmd))
+  cmd <- paste("bash -c", shQuote(paste(c("set -e", compute_env, matlab_call), collapse = "\n")), "2>&1")
   # Use coreutils timeout if available since R.utils::withTimeout cannot reliably interrupt system().
   timeout_bin <- Sys.which("timeout")
   if (nzchar(timeout_bin)) {
-    cmd <- paste(timeout_bin, matlab_timeout, "bash -lc", shQuote(cmd))
-  } else {
-    cmd <- paste("bash -lc", shQuote(cmd))
+    cmd <- paste(shQuote(timeout_bin), matlab_timeout, cmd)
   }
 
   lg$info("Starting SPM compute environment check (timeout: %ss)", matlab_timeout)
@@ -399,15 +323,14 @@ test_spm_compute_environment <- function(gpa, stop_on_fail = TRUE) {
     ),
     TimeoutException = function(e) {
       msg <- sprintf("SPM compute environment check timed out after %ss. MATLAB may be hanging.", matlab_timeout)
-      if (stop_on_fail) stop(msg) else warning(msg)
-      return(structure(character(0), status = 124L))
+      structure(msg, status = 124L)
     }
   )
   lg$info("Finished SPM compute environment check")
   exit_code <- attr(res, "status")
   if (!is.null(exit_code) && exit_code != 0L) {
-    msg <- paste("SPM compute environment check failed:", paste(res, collapse = "\n"))
-    if (stop_on_fail) stop(msg) else warning(msg)
+    msg <- paste(c("SPM compute environment check failed. Check the MATLAB command and SPM installation path.", res), collapse = "\n")
+    if (stop_on_fail) stop(msg, call. = FALSE) else warning(msg, call. = FALSE)
     return(invisible(FALSE))
   }
 
@@ -3191,7 +3114,7 @@ setdiff_list_combn <- function(l) {
   return(invisible(NULL))
 }
 
-preprocess_all_functional <- function(run_df, output_directory = NULL, cleanup_failed = TRUE) {
+preprocess_all_functional <- function(run_df, output_directory = NULL, cleanup_failed = TRUE, pre = NULL) {
   if (is.null(output_directory)) stop("Must specify the root directory for outputs")
   run_df <- run_df %>%
     dplyr::mutate(
@@ -3273,18 +3196,6 @@ preprocess_all_functional <- function(run_df, output_directory = NULL, cleanup_f
       ">preprocessFunctional_stdout 2>preprocessFunctional_stderr"
     )
 
-    pre <- c(
-      "module use /proj/mnhallqlab/sw/modules",
-      "module load afni/23.0.07",
-      "module load fsl/6.0.6",
-      "module load r/4.2.1",
-      "module load c3d/1.1.0",
-      "module load freesurfer/6.0.0",
-      "module load ants/2.3.1",
-      "module load imagemagick/7.1.1-11",
-      "source /proj/mnhallqlab/lab_resources/lab_python3/bin/activate"
-    )
-
     scripts_out <- tempdir()
     message("Writing job scripts to: ", scripts_out)
 
@@ -3294,7 +3205,7 @@ preprocess_all_functional <- function(run_df, output_directory = NULL, cleanup_f
     )
 }
 
-preprocess_all_mprage <- function(run_df, output_directory = NULL, cleanup_failed = TRUE) {
+preprocess_all_mprage <- function(run_df, output_directory = NULL, cleanup_failed = TRUE, pre = NULL) {
   if (is.null(output_directory)) stop("Must specify the root directory for outputs")
   run_df <- run_df %>%
     dplyr::distinct(.data$t1w, .keep_all = TRUE) %>% # drop repeated t1 images
@@ -3339,18 +3250,6 @@ preprocess_all_mprage <- function(run_df, output_directory = NULL, cleanup_faile
     "preprocessMprage -template_brain MNI_2mm -grad_unwarp prisma.coeff.grad -weak_bias -cleanup",
     "-n", to_run$expect_mprage_file,
     ">preprocessMprage_stdout 2>preprocessMprage_stderr"
-  )
-
-  pre <- c(
-    "module use /proj/mnhallqlab/sw/modules",
-    "module load afni/23.0.07",
-    "module load fsl/6.0.6",
-    "module load r/4.2.1",
-    "module load c3d/1.1.0",
-    "module load freesurfer/6.0.0",
-    "module load ants/2.3.1",
-    "module load imagemagick/7.1.1-11",
-    "source /proj/mnhallqlab/lab_resources/lab_python3/bin/activate"
   )
 
   scripts_out <- tempdir()

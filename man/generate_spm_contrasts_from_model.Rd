@@ -7,7 +7,7 @@
 generate_spm_contrasts_from_model(
   output_dir,
   mobj,
-  spm_path = "/gpfs/group/mnh5174/default/lab_resources/spm12",
+  spm_path = NULL,
   execute = FALSE,
   matlab_cmd = "matlab",
   matlab_args = "-batch",

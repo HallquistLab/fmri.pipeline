@@ -4,7 +4,7 @@
 
 The package is built around a single analysis object, usually called `gpa`, that stores the input tables, model specifications, output locations, backend choices, scheduler settings, and job-tracking state for one analysis.
 
-Current package version: `0.5`.
+Current package version: `0.5-1`.
 
 ## Why this package exists
 
@@ -99,6 +99,23 @@ gpa <- setup_glm_pipeline(
 )
 gpa$level_backends <- list(l1 = "fsl", l2 = "fsl", l3 = c("fsl", "afni"))
 ```
+
+### Configure the compute environment
+
+After creating `gpa`, configure the shell environment that will run your jobs.
+
+```r
+gpa <- setup_compute_environment(gpa)
+```
+
+Add your site's commands for R and the GLM engines you selected. Use
+`parallel$compute_environment` in `setup_glm_pipeline()` for scripted analyses.
+Leave entries empty when the job shell already provides the software.
+`run_glm_pipeline()` warns if a preliminary check fails on the submission host.
+The first job validates the runtime environment before model fitting, including on reruns.
+[Compute environment setup guide](https://hallquistlab.github.io/fmri.pipeline/articles/quickstart.html#configure-the-compute-environment)
+
+### Define models
 
 Define models interactively:
 

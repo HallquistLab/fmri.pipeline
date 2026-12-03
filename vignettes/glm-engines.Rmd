@@ -27,8 +27,10 @@ The [quick start](quickstart.html) defines the three input tables and a
 `clock_glm_spec.yaml` with models named `task`, `run_average`, and `group_mean`.
 The example below uses that two-run design with a TR of 0.9 seconds. Set
 `engine` to one value and supply paths and nuisance settings for your study.
-If your cluster uses modules, configure the suite in `parallel$compute_environment`
-so the scheduled job can find the same installation.
+After creating `gpa`, run `setup_compute_environment()` to configure the shell
+commands for R and the selected suite. Scripted analyses can pass the same
+commands in `parallel$compute_environment`.
+[Compute environment setup guide](quickstart.html#configure-the-compute-environment)
 
 ```{r single-engine, eval=FALSE}
 library(fmri.pipeline)
@@ -48,6 +50,8 @@ gpa <- setup_glm_pipeline(
   glm_software = engine, glm_settings = settings,
   l1_models = NULL, l2_models = NULL, l3_models = NULL
 )
+
+gpa <- setup_compute_environment(gpa)
 
 spec <- "clock_glm_spec.yaml"
 gpa <- build_l1_models(gpa, from_spec_file = spec)

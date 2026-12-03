@@ -89,6 +89,27 @@ make_fwe_execution_test_gpa <- function(root, create_smoothness = TRUE) {
   )
 }
 
+local_fwe_test_package <- function(.local_envir = parent.frame()) {
+  path <- getNamespaceInfo(asNamespace("fmri.pipeline"), "path")
+  from_source <- pkgload::is_dev_package("fmri.pipeline")
+  libraries <- if (from_source) .libPaths() else unique(c(dirname(path), .libPaths()))
+  env <- c(R_LIBS = paste(libraries, collapse = .Platform$path.sep))
+
+  if (from_source) {
+    # The wrapping Rscript must load the same checkout as test_local().
+    # The synthetic worker it launches only needs the inherited R libraries.
+    profile <- withr::local_tempfile(.local_envir = .local_envir)
+    writeLines(c(
+      sprintf("pkgload::load_all(%s, compile = FALSE, attach = FALSE, helpers = FALSE, attach_testthat = FALSE, quiet = TRUE)",
+        encodeString(path, quote = '"')),
+      'Sys.unsetenv("R_PROFILE_USER")'
+    ), profile)
+    env <- c(env, R_PROFILE_USER = profile)
+  }
+
+  withr::local_envvar(env, .local_envir = .local_envir)
+}
+
 make_fake_ptfce_worker <- function(root, fail = FALSE) {
   worker <- file.path(root, if (fail) "fail_ptfce.R" else "fake_ptfce.R")
   if (isTRUE(fail)) {

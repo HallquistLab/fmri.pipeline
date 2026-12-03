@@ -84,7 +84,7 @@ run_3dlmer_sepjobs <- function(gpa, level=3L, model_names=NULL, rerun=FALSE, wai
         paste0("batch_file=", shQuote(sched_script)),
         scheduler_runtime_log_assignment(gpa$scheduler, child_log_directory, job_name = job_name, extra = submission_id),
         "",
-        get_compute_environment(gpa, c("afni", "r")),
+        worker_setup_commands(get_compute_environment(gpa, c("afni", "r"))),
         "",
         "cd $SLURM_SUBMIT_DIR"
       )
@@ -107,7 +107,7 @@ run_3dlmer_sepjobs <- function(gpa, level=3L, model_names=NULL, rerun=FALSE, wai
         paste0("batch_file=", shQuote(sched_script)),
         scheduler_runtime_log_assignment(gpa$scheduler, child_log_directory, job_name = job_name, extra = submission_id),
         "",
-        get_compute_environment(gpa, c("afni", "r")),
+        worker_setup_commands(get_compute_environment(gpa, c("afni", "r"))),
         "",
         "cd $PBS_O_WORKDIR"
       )

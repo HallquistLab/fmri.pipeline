@@ -35,19 +35,20 @@ test_that("pTFCE commands retain structured arguments for local execution", {
   plan <- plan_fwe_correction(gpa, spec, source = "setup")
 
   commands <- build_fwe_commands(
-    plan$spec$method, plan, plan$tasks, worker_script = worker
+    plan$spec$method, plan, plan$tasks, worker_script = worker, scheduler = "local"
   )
 
   expect_identical(commands$executable, rscript_executable())
   expect_length(commands$arguments, 1L)
   expect_identical(
-    commands$arguments[[1L]][5L],
+    commands$arguments[[1L]][match("--worker", commands$arguments[[1L]]) + 1L],
     normalizePath(worker, mustWork = TRUE)
   )
   expect_true("--zstat" %in% commands$arguments[[1L]])
 })
 
 test_that("local pTFCE execution refreshes artifacts and task completion", {
+  local_fwe_test_package()
   root <- tempfile("fwe_execute_local_")
   gpa <- make_fwe_execution_test_gpa(root)
   worker <- make_fake_ptfce_worker(root)
@@ -117,6 +118,7 @@ test_that("blocked FWE tasks can be rejected or explicitly skipped", {
 })
 
 test_that("local execution failures return an inspectable run report", {
+  local_fwe_test_package()
   root <- tempfile("fwe_execute_failure_")
   gpa <- make_fwe_execution_test_gpa(root)
   worker <- make_fake_ptfce_worker(root, fail = TRUE)

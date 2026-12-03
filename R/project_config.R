@@ -115,8 +115,15 @@ summarize_project_config <- function(config_file = NULL) {
     job_seq <- ordered_batch_history[[i]]$job_sequence
 
     # print which jobs were run in the sequence
+    first_step <- if (isTRUE(job_seq$validate_compute_environment)) {
+      "Validate Compute Environment"
+    } else if (isTRUE(job_seq$finalize)) {
+      "Finalize Config."
+    } else {
+      ""
+    }
     seq_str <- paste(
-      ifelse(job_seq$finalize, "Finalize Config.", ""),
+      first_step,
       ifelse(job_seq$l1, "L1 Mods.", ""),
       ifelse(job_seq$l2, "L2 Mods.", ""),
       ifelse(job_seq$l3, "L3 Mods.", ""),

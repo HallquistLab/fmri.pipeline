@@ -271,6 +271,20 @@ feat_run_action <- function(status, failed = "delete", incomplete = "delete") {
   action
 }
 
+# Reservations exist before setup starts. Release only this job's reservations
+# if setup exits before the model runners take ownership of them.
+feat_worker_setup <- function(gpa, fsfs, token) {
+  commands <- get_compute_environment(gpa, c("fsl", "r"))
+  if (!length(commands)) return(character())
+  c("release_setup_locks() {",
+    paste("  for lock in", paste(shQuote(feat_lock_dir(fsfs), type = "sh"), collapse = " "), "; do"),
+    paste('    if [[ -f "$lock/owner" && "$(<"$lock/owner")" ==', shQuote(token, type = "sh"), ']]; then'),
+    '      command -p rm -f -- "$lock/owner"',
+    '      command -p rmdir -- "$lock"',
+    "    fi", "  done", "}",
+    "trap release_setup_locks EXIT", worker_setup_commands(commands), "trap - EXIT")
+}
+
 feat_execute_local <- function(fsf, gpa) {
   token <- basename(tempfile("feat_local_"))
   feat_reserve(fsf, token)
@@ -286,7 +300,7 @@ feat_execute_local <- function(fsf, gpa) {
   if (status$feat_dir_exists && action == "keep") return(invisible(0L))
   script <- tempfile(fileext = ".sh")
   on.exit(unlink(script), add = TRUE)
-  writeLines(c("#!/bin/bash", get_compute_environment(gpa, c("fsl", "r")),
+  writeLines(c("#!/bin/bash", feat_worker_setup(gpa, fsf, token),
     "feat_binary=feat", "feat_use_retry=0", "feat_level=1", "write_job_manifest() { :; }",
     paste0("feat_integrity_script=", shQuote(system.file("bin", "feat_integrity.R", package = "fmri.pipeline"))),
     paste0("feat_reg_script=", shQuote(system.file("bash", "gen_feat_reg_dir", package = "fmri.pipeline"))),

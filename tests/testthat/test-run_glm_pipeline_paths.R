@@ -27,8 +27,6 @@ make_mock_job_new <- function() {
     obj <- list(...)
     obj$depends_on_parents <- NULL
     obj$wait_for_children <- FALSE
-    obj$input_rdata_file <- NULL
-    obj$output_rdata_file <- NULL
     obj$copy <- function(...) {
       args <- list(...)
       new <- modifyList(obj, args)
@@ -71,6 +69,51 @@ make_model_list <- function(l1 = NULL, l2 = NULL, l3 = NULL) {
   )
 }
 
+test_that("a submission-host warning leaves the required job check in place on reruns", {
+  skip_on_os("windows")
+  gpa <- create_mock_gpa(include_l1_models = TRUE)
+  gpa$glm_software <- "fsl"
+  gpa$finalize_complete <- TRUE
+  gpa$output_locations$scheduler_scripts <- withr::local_tempdir()
+  gpa$output_locations$project_config_json <- withr::local_tempfile()
+  gpa$parallel$compute_environment <- list(global = "exit 27")
+  store <- new.env(parent = emptyenv())
+  testthat::local_mocked_bindings(
+    R_batch_job = list(new = make_mock_job_new()),
+    R_batch_sequence = list(new = make_mock_sequence_new(store)),
+    .package = "fmri.pipeline"
+  )
+  expect_warning(
+    run_glm_pipeline(gpa, l1_model_names = "model1", l2_model_names = "none", l3_model_names = "none"),
+    "Preliminary compute environment check"
+  )
+
+  jobs <- flatten_jobs(store$joblist)
+  first <- jobs[[1L]]
+  history <- jsonlite::read_json(gpa$output_locations$project_config_json, simplifyVector = TRUE)$batch_history
+  expect_false(history[[1L]]$job_sequence$finalize)
+  expect_true(history[[1L]]$job_sequence$validate_compute_environment)
+  expect_identical(first$job_name, "validate_compute_environment")
+  expect_identical(get_step_title(first$job_name), "Validate Compute Environment")
+  expect_identical(jobs[[2L]]$depends_on_parents, first$job_name)
+  expect_identical(jobs[[2L]]$input_rdata_file, first$output_rdata_file)
+  expect_false(file.exists(first$output_rdata_file))
+  load(first$input_rdata_file)
+
+  withr::local_envvar(c(FSLDIR = NA_character_))
+  expect_error(eval(parse(text = first$r_code)), "FSLDIR must be exported")
+  bin <- withr::local_tempdir()
+  for (exe in c("R", "Rscript", "feat", "feat_model", "imtest", "imcp", "slicer", "pngappend")) {
+    path <- file.path(bin, exe)
+    writeLines(c("#!/bin/sh", "exit 0"), path)
+    Sys.chmod(path, "0755")
+  }
+  withr::local_envvar(c(FSLDIR = bin, PATH = paste(bin, Sys.getenv("PATH"), sep = .Platform$path.sep)))
+  before <- gpa
+  eval(parse(text = first$r_code))
+  expect_identical(gpa, before)
+})
+
 test_that("L1 none + L3 requested waits for split_backend_caches", {
   gpa <- create_mock_gpa(include_l1_models = TRUE, include_l2_models = TRUE, include_l3_models = TRUE)
   gpa$glm_software <- "fsl"
@@ -85,11 +128,13 @@ test_that("L1 none + L3 requested waits for split_backend_caches", {
     l3_setup_run_time = "0:10:00",
     fsl = list(l1_feat_alljobs_time = "0:10:00")
   ))
+  gpa$parallel$compute_environment <- list(r = "load-site-r", fsl = "load-site-fsl", afni = "load-site-afni")
   gpa$glm_backend_specs <- make_test_backend_specs()
 
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = NULL, l3_model_names = "l3_model1"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -97,6 +142,8 @@ test_that("L1 none + L3 requested waits for split_backend_caches", {
 
   jobs <- flatten_jobs(store$joblist)
   expect_true(length(jobs) > 0L, info = "No jobs were captured; check backend resolution and mock binding setup.")
+  finalize_job <- jobs[[which(vapply(jobs, function(j) j$job_name == "finalize_configuration", logical(1)))]]
+  expect_identical(finalize_job$batch_code, c("set -e", "load-site-fsl", "load-site-r"))
   split_job <- jobs[vapply(jobs, function(j) j$job_name == "split_backend_caches", logical(1))]
   l3_job <- jobs[vapply(jobs, function(j) j$job_name == "setup_run_l3_fsl", logical(1))]
 
@@ -126,6 +173,7 @@ test_that("L1 none + L2 requested waits for split_backend_caches", {
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "l2_model1", l3_model_names = "none"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -166,6 +214,7 @@ test_that("FSL L3 waits for backend-specific FSL L2 producer job", {
       l2_model_names = "l2_model1",
       l3_model_names = "l3_model1"
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -200,6 +249,7 @@ test_that("L2 requested but cannot run completes without L2 job", {
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "l2_model1", l3_model_names = "none"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -242,6 +292,7 @@ test_that("AFNI L3 multi-run path schedules FSL prerequisites and cache sync", {
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -291,6 +342,7 @@ test_that("SPM multi-run L3 path uses L1 concat outputs without standalone L2", 
       l2_model_names = NULL,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -341,6 +393,7 @@ test_that("run_glm_pipeline honors per-level backend selection", {
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -387,6 +440,7 @@ test_that("run_glm_pipeline honors model-specific execution backend overrides", 
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -437,6 +491,7 @@ test_that("run_glm_pipeline emits backend preflight report for resolved mixed ba
       report_store$report <- report
       invisible(report)
     },
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -470,6 +525,7 @@ test_that("No L3 requested completes without L3 job", {
   store <- new.env(parent = emptyenv())
   result <- testthat::with_mocked_bindings(
     fmri.pipeline:::run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "l2_model1", l3_model_names = "none"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -511,6 +567,7 @@ test_that("AFNI-only pipeline schedules L1 and L3 without FSL or standalone L2",
       l2_model_names = l2_name,
       l3_model_names = l3_name
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -583,6 +640,7 @@ test_that("run_glm_pipeline schedules ordinary AFNI group GLMs", {
       l2_model_names = "l2_model1",
       l3_model_names = "l3_model1"
     ),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)),
     .package = "fmri.pipeline"
@@ -606,6 +664,7 @@ test_that("single-run AFNI groups with FSL producers schedule both L1 engines", 
   store <- new.env(parent = emptyenv())
   testthat::with_mocked_bindings(
     run_glm_pipeline(gpa, l1_model_names = "model1", l2_model_names = "none", l3_model_names = "l3_model1"),
+    validate_pipeline_compute_environment = function(...) NULL,
     R_batch_job = list(new = make_mock_job_new()),
     R_batch_sequence = list(new = make_mock_sequence_new(store)), .package = "fmri.pipeline")
   jobs <- flatten_jobs(store$joblist)
@@ -631,6 +690,7 @@ test_that("configured inference waits for collected L3 outputs and supports opt-
   invoke <- function(enabled, l3 = "l3_model1") {
     testthat::with_mocked_bindings(
       run_glm_pipeline(gpa, l1_model_names = "none", l2_model_names = "none", l3_model_names = l3, run_fwe = enabled),
+      validate_pipeline_compute_environment = function(...) NULL,
       R_batch_job = list(new = make_mock_job_new()),
       R_batch_sequence = list(new = make_mock_sequence_new(store)),
       .package = "fmri.pipeline")
@@ -644,9 +704,8 @@ test_that("configured inference waits for collected L3 outputs and supports opt-
   expect_false(correction[[1L]]$all_children_successful) # persist status before reporting a child failure
   expect_match(correction[[1L]]$post_children_r_code[1L], "require_complete = TRUE", fixed = TRUE)
   expect_match(correction[[1L]]$post_children_r_code[2L], "!isTRUE(success)", fixed = TRUE)
-  cache <- file.path(jobs[[1L]]$batch_directory, "run_pipeline_cache.RData")
   env <- new.env()
-  load(cache, env)
+  load(jobs[[1L]]$input_rdata_file, env)
   expect_named(env$gpa$batch_run$fwe_specs, "l3_model1_ptfce")
   expect_length(Filter(function(x) x$job_name == "run_fwe", invoke(FALSE)), 0L)
   expect_length(Filter(function(x) x$job_name == "run_fwe", invoke(TRUE, "none")), 0L)

@@ -84,3 +84,35 @@ test_that("SPM submission refreshes stale queue status and refuses stale setup",
   skip_on_os("windows") # Windows paths are not Unix shell paths.
   expect_equal(system2("bash", c("-n", shQuote(submitted))), 0L)
 })
+
+test_that("SPM and 3dLMEr worker scripts stop at the first failed setup command", {
+  skip_on_os("windows")
+  td <- withr::local_tempdir()
+  out <- file.path(td, "model")
+  make_spm_completed_fixture(out)
+  gpa <- create_mock_gpa(output_directory = td)
+  gpa$glm_software <- c("spm", "afni")
+  gpa$parallel$spm <- list(l1_spm_time = "00:10:00", l1_spm_memgb = 1,
+    l1_spm_cpus_per_job = 1, l1_spm_runs_per_cpu = 1)
+  gpa$glm_settings <- list(spm = list(run_l1_setup = TRUE, run_l1_glm = TRUE, run_l1_contrasts = TRUE))
+  gpa$l1_model_setup <- structure(list(spm = data.frame(spm_dir = out)), class = "l1_setup")
+  gpa$l3_model_setup <- list(afni = data.frame(afni_script = file.path(out, "fit.sh"),
+    l3_model = "mixed", l1_cope_name = "condition", l2_cope_name = "mean"))
+  withr::local_envvar(c(SLURM_SUBMIT_DIR = td, PBS_O_WORKDIR = td))
+  marker <- file.path(td, "continued-after-failure")
+  commands <- c("(exit 17)", paste("touch", shQuote(marker)))
+  gpa$parallel$compute_environment <- list(spm = commands, afni = commands)
+  batch <- NULL
+  local_mocked_bindings(cluster_job_submit = function(script, ...) {
+    batch <<- script
+    "1234"
+  }, .package = "fmri.pipeline")
+  for (scheduler in c("slurm", "torque")) {
+    gpa$scheduler <- scheduler
+    for (submit in list(run_spm_sepjobs, run_3dlmer_sepjobs)) {
+      expect_identical(submit(gpa, rerun = TRUE), "1234")
+      expect_equal(system2("bash", shQuote(batch)), 17L)
+      expect_false(file.exists(marker))
+    }
+  }
+})

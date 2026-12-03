@@ -24,7 +24,7 @@ generate_spm_mat(
   spm_execute_glm = FALSE,
   spm_execute_contrasts = FALSE,
   concatenate_runs = FALSE,
-  spm_path = "/gpfs/group/mnh5174/default/lab_resources/spm12",
+  spm_path = NULL,
   matlab_cmd = "matlab",
   matlab_args = "-batch",
   compute_env = NULL
@@ -81,7 +81,7 @@ in adjusting VOIs for nuisance regressors. Default: TRUE}
 after the GLM setup is complete. This script computes run-specific whitening and high-pass filters while keeping
 a single concatenated time series. This is useful as a preamble to DCM, which often uses concatenated time series. Default: FALSE}
 
-\item{spm_path}{The path to an spm12 directory. This will be included in MATLAB scripts to ensure that spm is found.}
+\item{spm_path}{Optional SPM installation directory to add to the MATLAB path. When omitted, MATLAB uses its configured path.}
 
 \item{matlab_cmd}{Command to launch MATLAB/Octave. Default: "matlab"}
 

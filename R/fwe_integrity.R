@@ -67,6 +67,24 @@ validate_ptfce_outputs <- function(task, artifacts) {
   invisible(TRUE)
 }
 
+# Resolve the built-in worker in the R installation selected on the compute node.
+fwe_task_cli <- function(args = commandArgs(trailingOnly = TRUE)) {
+  if (length(args) < 2L || args[1L] != "--request") stop("Expected --request followed by a request file")
+  request <- args[2L]
+  args <- args[-(1:2)]
+  worker <- NULL
+  if (length(args) >= 2L && args[1L] == "--worker") {
+    worker <- args[2L]
+    args <- args[-(1:2)]
+  }
+  Sys.unsetenv("R_TESTS")
+  tryCatch(execute_fwe_task(request, resolve_ptfce_worker_script(worker), args),
+    fwe_worker_error = function(e) {
+      message(conditionMessage(e))
+      quit(save = "no", status = e$status)
+    })
+}
+
 # Called in a fresh process for both local and scheduled runs. Only this wrapper
 # commits a receipt, after the worker exits successfully and outputs validate.
 execute_fwe_task <- function(request_file, worker_script, arguments) {

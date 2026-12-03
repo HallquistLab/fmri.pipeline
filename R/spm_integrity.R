@@ -129,7 +129,7 @@ spm_execute_model <- function(outdir, level, settings, compute_env = character(0
     spm_setup_script = stage_names[1], spm_glm_script = stage_names[2], spm_contrast_script = stage_names[3],
     run_setup = as.integer(stages[1]), run_glm = as.integer(stages[2]), run_contrasts = as.integer(stages[3]),
     spm_level = level, cleanup_tmp = as.integer(isTRUE(settings$cleanup_tmp)))
-  writeLines(c("#!/bin/bash", compute_env, paste0(names(variables), "=", shQuote(unname(variables))),
+  writeLines(c("#!/bin/bash", worker_setup_commands(compute_env), paste0(names(variables), "=", shQuote(unname(variables))),
     "write_job_manifest() { :; }", readLines(system.file("scripts", "spm_runner.sh", package = "fmri.pipeline")),
     paste("spm_runner", shQuote(outdir))), script)
   if (system2("bash", shQuote(script)) != 0L) stop("SPM execution failed in ", outdir)

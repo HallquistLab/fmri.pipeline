@@ -328,13 +328,57 @@ Key setup arguments:
 - `drop_volumes`: number of leading volumes to remove from timing/confound alignment.
 - `n_expected_runs`: used for warnings and subject/run completeness checks.
 - `confound_settings`: tells the pipeline which nuisance regressors to include, which volumes to spike, and how to exclude or truncate runs.
-- `parallel`: controls setup cores and scheduler time/memory settings.
+- `parallel`: sets the compute environment, setup cores, and scheduler time and memory.
 
 The exclusion rule uses the combined nuisance and motion table.
 The spike rule uses the separate motion file and its derived parameters.
 To use the spike rule shown above, supply `run_df$motion_params_file`
 alongside the confounds file. See [fMRI confounds](design.html#fmri-confounds)
 for input formats and the scope of each setting.
+
+# Configure the compute environment
+
+After creating `gpa`, set up the shell commands that will run before your jobs.
+
+```{r, eval=FALSE}
+gpa <- setup_compute_environment(gpa)
+```
+
+In the menu, use **Modify R** and the entries for the GLM engines you plan to
+run. Choose **Add command** in a section and enter one shell command per line.
+Press Enter on a blank line when you are done, return to the main menu, then
+choose **Finish setup**. Keep the returned `gpa` for model definition and
+submission.
+
+On a cluster with modules, run `module avail` in your terminal to find the
+names for R and the selected engines. Install `fmri.pipeline` in the R library
+that the job's version of R will use. Use the **Global** entry to source a
+site initialization script or add a module directory with
+`module use /path/to/modules`. Global commands run before software-specific
+entries. The pipeline runs them in non-interactive Bash.
+
+For a scripted analysis, set the same commands on `gpa` or pass the list as
+`parallel$compute_environment` when calling `setup_glm_pipeline()`. This FSL
+example uses placeholder module names.
+
+```{r, eval=FALSE}
+gpa$parallel$compute_environment <- list(
+  r = "module load YOUR_R_MODULE",
+  fsl = "module load YOUR_FSL_MODULE"
+)
+```
+
+FSL setup must put FEAT commands on `PATH` and export `FSLDIR`. Use
+`afni` for AFNI or `spm` for the MATLAB executable used by SPM. For SPM, also
+set `glm_settings = list(spm = list(spm_path = "/path/to/spm12"))` when creating
+`gpa` and set `matlab_cmd` in that list if you use a different executable.
+For local installations, use shell commands such as
+`export PATH=/path/to/bin:$PATH` or source a setup script. Leave fields empty
+when the required tools are already available in the job shell.
+
+For saved analyses that still contain the former Longleaf commands, use the
+menu to edit them or replace `gpa$parallel$compute_environment` with your own
+command list.
 
 # Define Models
 
@@ -518,6 +562,12 @@ When `run_glm_pipeline()` starts, it validates the engine choices and logs the r
 
 # Run the Pipeline
 
+Complete the [compute environment setup](#configure-the-compute-environment)
+before submitting. `run_glm_pipeline()` warns if the submission host cannot load
+the configured software and continues with submission. On every run, including
+reruns of finalized analyses, the first job checks the execution environment and
+initializes SPM when selected. Model fitting requires that job to succeed.
+
 Submit the full selected analysis with:
 
 ```{r, eval=FALSE}
@@ -549,7 +599,7 @@ run_glm_pipeline(
 
 The submitted job sequence is usually:
 
-1. `finalize_configuration`: checks the compute environment, validates models, initializes the SQLite tracker, looks up NIfTI metadata, and finalizes defaults.
+1. `finalize_configuration`: checks the compute environment, validates models, initializes the SQLite tracker, looks up NIfTI metadata, and finalizes defaults. For an already-finalized analysis, the first job is `validate_compute_environment` and runs only the environment checks.
 2. `setup_l1`: creates Level 1 design matrices, timing files, and backend-specific setup files such as FSL `.fsf` files.
 3. `run_l1_<backend>`: submits and waits for run-level model jobs.
 4. `setup_run_l2_<backend>`: sets up and runs Level 2 jobs when a standalone Level 2 step is needed.
@@ -614,7 +664,7 @@ latest_batch <- batch_dirs[which.max(file.info(batch_dirs)$mtime)]
 latest_batch
 ```
 
-Load the batch's saved pipeline object. Each populated table is named for the engine that produced the fit:
+The first job reads the submission snapshot, `run_pipeline_input.RData`, and writes `run_pipeline_cache.RData` after its checks succeed. Load the cache to inspect the tables for each engine:
 
 ```{r, eval=FALSE}
 load(file.path(latest_batch, "run_pipeline_cache.RData"))

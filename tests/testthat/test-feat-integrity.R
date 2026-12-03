@@ -141,3 +141,31 @@ test_that("validation compares estimated contrast weights and group design value
   writeLines(sub("^1$", "2", readLines(mat)), mat)
   expect_error(feat_validate_outputs(fit$fsf), "higher-level design differs")
 })
+
+test_that("failed FEAT worker setup releases reservations before starting a model", {
+  skip_on_os("windows")
+  root <- withr::local_tempdir()
+  fit <- make_valid_feat(root, name = "model with spaces")
+  gpa <- make_feat_gpa(fit)
+  marker <- file.path(root, "unexpected-engine")
+  writeLines(c("#!/bin/sh", paste("touch", shQuote(marker)), "exit 31"), file.path(root, "feat"))
+  writeLines(c("#!/bin/sh", "exit 0"), file.path(root, "Rscript"))
+  Sys.chmod(file.path(root, c("feat", "Rscript")), "0755")
+  withr::local_envvar(c(PATH = paste(root, Sys.getenv("PATH"), sep = .Platform$path.sep),
+    SLURM_SUBMIT_DIR = root, PBS_O_WORKDIR = root))
+  gpa$parallel$compute_environment <- list(fsl = c("(exit 17)", "true"))
+  batch <- NULL
+  local_mocked_bindings(cluster_job_submit = function(script, ...) {
+    batch <<- script
+    "1234"
+  }, .package = "fmri.pipeline")
+  for (scheduler in c("slurm", "torque")) {
+    gpa$scheduler <- scheduler
+    expect_identical(run_feat_sepjobs(gpa, rerun = TRUE), "1234")
+    expect_true(dir.exists(feat_lock_dir(fit$fsf)))
+    expect_equal(system2("bash", shQuote(batch)), 17L)
+    expect_false(file.exists(marker))
+    expect_false(dir.exists(feat_lock_dir(fit$fsf)))
+    expect_true(get_feat_status(fit$out)$feat_complete)
+  }
+})

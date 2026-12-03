@@ -78,7 +78,9 @@ setOldClass(c("bg_trial_data", "data.frame"))
 #'   \code{list(afni = list(estimation = "OLS"))} or \code{list(spm = list(spm_path = "/path/to/spm12"))}.
 #'   The default AFNI estimator is REML. Configure SPM with your local installation path.
 #' @param confound_settings Confound-file and censoring settings.
-#' @param parallel Parallelization and scheduler settings.
+#' @param parallel Parallelization, scheduler, and compute environment settings.
+#'   Supply shell commands in \code{parallel$compute_environment} or use
+#'   \code{\link{setup_compute_environment}} after creating the analysis object.
 #' @param lgr_threshold The logging threshold used to determine whether to output messages of different severity to
 #'   the screen and to log files. Default is "info", which produces all messages, warnings, and errors, but not debug
 #'   or trace statements. To output only concerning errors, change to "error". See: 
@@ -430,12 +432,6 @@ setup_glm_pipeline <- function(analysis_name = "glm_analysis", scheduler = "slur
   # normalize longitudinal model signatures early for downstream compatibility checks
   gpa <- normalize_longitudinal_model_signatures(gpa, lg)
 
-  # initial checks on compute environment
-  test_compute_environment(gpa, what = unique(c("r", gpa$glm_software)), stop_on_fail = FALSE)
-  if ("spm" %in% gpa$glm_software) {
-    test_spm_compute_environment(gpa, stop_on_fail = FALSE)
-  }
-
   return(gpa)
 }
 
@@ -538,23 +534,30 @@ derive_session_data <- function(run_data, subject_data, lg) {
 
 #' Configure the compute environment for pipeline jobs
 #'
-#' @details Set shell initialization commands in \code{gpa$parallel$compute_environment}.
-#'   Use \code{global} for commands shared by all jobs and the \code{fsl},
-#'   \code{afni}, or \code{spm} entry for commands specific to an engine.
-#'   For SPM, make the configured MATLAB-compatible executable available here
-#'   and set the SPM installation path in \code{gpa$glm_settings$spm$spm_path}.
+#' @details Call this function after creating the analysis with
+#'   \code{\link{setup_glm_pipeline}} and before submitting jobs with
+#'   \code{\link{run_glm_pipeline}}. Add your site's setup commands in the menu,
+#'   choose Finish setup, and keep the returned object. In a script, supply the
+#'   same named list as \code{parallel$compute_environment} in
+#'   \code{setup_glm_pipeline()}. The \code{global} commands run first in
+#'   every job. Use \code{r}, \code{fsl}, \code{afni}, and \code{spm} for
+#'   software-specific commands. Leave entries empty if the software is already
+#'   available to job shells. For SPM, also set the installation path in
+#'   \code{gpa$glm_settings$spm$spm_path}. The pipeline warns about setup problems
+#'   on the submission host and checks the required software in the first job.
 #'
 #' @param gpa a \code{glm_pipeline_arguments} object
-#' @param preselect_action optional menu action to apply without prompting.
+#' @param preselect_action Set to \code{0L} or \code{5L} to return without prompting.
 #' @return a modified gpa object containing settings for the compute environment
+#' @examples
+#' \dontrun{
+#' # After creating gpa with setup_glm_pipeline()
+#' gpa <- setup_compute_environment(gpa)
+#' }
 #' @export
 setup_compute_environment <- function(gpa, preselect_action = NULL) {
 
-  if(!is.null(preselect_action)) {
-    if (preselect_action %in% c(0L, 5L)){
-      cat(c("The environment is configured.", "\n"))
-    }
-  } else {
+  if (is.null(preselect_action)) {
     cat(c(
       "\n",
       "We will now handle setup of the compute environment on your system.",
@@ -571,6 +574,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
     if (!is.null(ll$afni)) checkmate::assert_character(ll$afni)
     if (!is.null(ll$fsl)) checkmate::assert_character(ll$fsl)
     if (!is.null(ll$spm)) checkmate::assert_character(ll$spm)
+    if (!is.null(ll$r)) checkmate::assert_character(ll$r)
     return(ll)
   }
 
@@ -592,7 +596,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
         title = paste(toupper(level), "compute environment menu")
       )
 
-      if (add_more == 3L) {
+      if (add_more %in% c(0L, 3L)) {
         break
       } else if (add_more == 2L) {
         if (length(lines) == 0L) {
@@ -610,7 +614,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
         cat(c(
           paste("Please enter commands to be included in the", level, "compute environment."),
           "These will be included in shell scripts and should be executable commands such as",
-          "export PATH=/local/dir:$PATH or module load c3d/1.1.0.\n",
+          "export PATH=/local/dir:$PATH or module load YOUR_MODULE.\n",
           "When you are finished entering commands, just press return on a blank line."
         ), sep = "\n")
 
@@ -627,13 +631,11 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
     return(lines)
   }
 
-  gpa$parallel$compute_environment <- sanitize_compute_environment(gpa$parallel$compute_environment)
-
   setup_global_compute <- function(gpa) {
     # global
     cat(c(
       "Let's define any commands you want run at the beginning of *all* scripts (i.e., global).",
-      "For example, on a cluster, you might have a command like module use /proj/mnhallqlab/sw/modules",
+      "For example, on a cluster, use module use /path/to/modules",
       "to point the system toward a local directory containing modules for custom programs.",
       "\n",
       "On a local machine, this might include commands like export PATH=/my/local/bin:$PATH",
@@ -647,7 +649,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
   setup_afni_compute <- function(gpa) {
     cat(c(
       "Please provide any commands needed to make AFNI available for jobs that require this.",
-      "For example, on a cluster, you might have a command like module load afni/23.0.07."
+      "For example, use module load YOUR_AFNI_MODULE."
     ), sep = "\n")
 
     gpa$parallel$compute_environment$afni <- get_lines(gpa$parallel$compute_environment$afni, "afni")
@@ -657,7 +659,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
   setup_fsl_compute <- function(gpa) {
     cat(c(
       "Please provide any commands needed to make FSL available for jobs that require this.",
-      "For example, on a cluster, you might have a command like module load fsl/6.0.6."
+      "For example, use module load YOUR_FSL_MODULE."
     ), sep = "\n")
 
     gpa$parallel$compute_environment$fsl <- get_lines(gpa$parallel$compute_environment$fsl, "fsl")
@@ -667,8 +669,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
   setup_spm_compute <- function(gpa) {
     cat(c(
       "Please provide any commands needed to make MATLAB or Octave available for SPM jobs.",
-      "For example, on a cluster, you might have a command like module load matlab/R2017b,",
-      "or module load octave/7.3.0."
+      "For example, use module load YOUR_MATLAB_MODULE."
     ), sep = "\n")
 
     gpa$parallel$compute_environment$spm <- get_lines(gpa$parallel$compute_environment$spm, "spm")
@@ -678,23 +679,18 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
   setup_r_compute <- function(gpa) {
     cat(c(
       "Please provide any commands needed to make R available for jobs that require this.",
-      "For example, on a cluster, you might have a command like module load r/4.2.1."
+      "For example, use module load YOUR_R_MODULE."
     ), sep = "\n")
 
     gpa$parallel$compute_environment$r <- get_lines(gpa$parallel$compute_environment$r, "R")
     return(gpa)
   }
 
-  action <- 1
-  if(!is.null(preselect_action)) {
-    if (preselect_action %in% c(0L, 5L)){
-      action <- preselect_action
-    } else {
-      print("Invalid preselected action. Please select from the menu.")
-      action <- 1
-    }
+  if (!is.null(preselect_action)) {
+    if (preselect_action %in% c(0L, 5L)) return(gpa)
+    message("Invalid preselected action. Please select from the menu.")
   }
-  while (!action %in% c(0L, 5L)) {
+  repeat {
     cat(c(
       "Here are the current compute environment settings:",
       "\nGlobal (included in all job scripts)",
@@ -720,7 +716,7 @@ setup_compute_environment <- function(gpa, preselect_action = NULL) {
       gpa <- setup_spm_compute(gpa)
     } else if (action == 5L) {
       gpa <- setup_r_compute(gpa)
-    } else if (action == 6L) {
+    } else {
       break
     }
   }

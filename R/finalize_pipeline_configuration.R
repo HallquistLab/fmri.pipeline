@@ -12,25 +12,31 @@
 #' @importFrom RSQLite SQLite
 #' @export
 finalize_pipeline_configuration <- function(gpa, refinalize = FALSE) {
+  finalize_glm_configuration(gpa, refinalize)
+}
+
+finalize_glm_configuration <- function(gpa, refinalize = FALSE, in_job = FALSE) {
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
   checkmate::assert_logical(refinalize, len = 1L)
   lg <- lgr::get_logger("glm_pipeline/setup_glm_pipeline")
   lg$set_threshold(gpa$lgr_threshold)
 
-  if (isTRUE(gpa$finalize_complete) && isFALSE(refinalize)) {
+  finalized <- isTRUE(gpa$finalize_complete) && !refinalize
+  if (finalized && !in_job) {
     lg$debug("In finalize_pipeline_configuration, finalization of gpa already complete. Returning object unchanged.")
     return(gpa)
   }
 
+  # final checks on compute environment now that we're running inside the compute environment
+  if (is.null(gpa$glm_software)) gpa$glm_software <- "fsl"
+  runtime <- gpa
+  # The job shell has already run these commands before starting R.
+  if (in_job) runtime$parallel$compute_environment <- NULL
+  validate_pipeline_compute_environment(runtime, l3_model_names = gpa$batch_run$l3_model_names)
+  if (finalized) return(gpa)
+
   lg$debug("In finalize_pipeline_configuration, opening SQLite connection to: %s", gpa$output_locations$sqlite_db)
   sqlite_con <- DBI::dbConnect(RSQLite::SQLite(), gpa$output_locations$sqlite_db)
-
-  # final checks on compute environment now that we're running inside the compute environment
-  test_compute_environment(gpa, what = unique(c("r", gpa$glm_software)), stop_on_fail = TRUE)
-  if ("afni" %in% gpa$glm_software) test_afni_glm_compute_environment(gpa)
-  if ("spm" %in% gpa$glm_software) {
-    test_spm_compute_environment(gpa, stop_on_fail = TRUE)
-  }
 
   # l1 models must be specified to get started (hard enforcement)
   if (!checkmate::test_class(gpa$l1_models, "l1_model_set")) {
@@ -90,7 +96,6 @@ finalize_pipeline_configuration <- function(gpa, refinalize = FALSE) {
 
   if (is.null(gpa$zthresh)) gpa$zthresh <- 3.09 # 1-tailed p=.001 for z stat
   if (is.null(gpa$clustsize)) gpa$clustsize <- 50 # arbitrary reasonable lower bound on cluster size
-  if (is.null(gpa$glm_software)) gpa$glm_software <- "fsl" # default to FSL FEAT
 
   if (is.null(gpa$log_json)) gpa$log_json <- TRUE # whether to write JSON log files
   if (is.null(gpa$log_txt)) gpa$log_txt <- TRUE # whether to write text log files
@@ -190,7 +195,6 @@ finalize_pipeline_configuration <- function(gpa, refinalize = FALSE) {
     run_l3_glm = TRUE,
     run_l3_contrasts = TRUE,
     print_spm_run_instructions = FALSE,
-    require_matlab = FALSE,
     matlab_cmd = "matlab",
     matlab_args = "-batch",
     matlab_timeout = 120,
@@ -199,7 +203,7 @@ finalize_pipeline_configuration <- function(gpa, refinalize = FALSE) {
     execute_qsub = FALSE,
     cleanup_tmp = TRUE,
     nifti_tmpdir = NULL,
-    spm_path = "/proj/mnhallqlab/lab_resources/spm12",
+    spm_path = NULL,
     force_l1_creation = FALSE,
     force_l3_creation = FALSE
   )
@@ -360,18 +364,6 @@ setup_parallel_settings <- function(gpa, lg = NULL) {
 
   # 80 hours for all L3 analyses to clear scheduler (all jobs)
   if (is.null(gpa$parallel$l3_setup_run_time)) gpa$parallel$l3_setup_run_time <- "80:00:00"
-  if (is.null(gpa$parallel$compute_environment$global) && isTRUE(grepl("(longleaf|ll\\.unc\\.edu)", gpa$nodename))) {
-    lg$info("Using default global compute environment for UNC Longleaf")
-    gpa$parallel$compute_environment$global <- "module use /proj/mnhallqlab/sw/modules"
-  }
-
-  if (is.null(gpa$parallel$compute_environment$r) && isTRUE(grepl("(longleaf|ll\\.unc\\.edu)", gpa$nodename))) {
-    lg$info("Using default R compute environment for UNC Longleaf")
-    gpa$parallel$compute_environment$r <- c(
-      "module unload r",
-      "module load r/4.5.1"
-    )
-  }
 
   # fsl_parallel_defaults <- list(
   #   l1_feat_time = "8:00:00", # 8 hours
@@ -448,22 +440,6 @@ setup_parallel_settings <- function(gpa, lg = NULL) {
   )
   if (is.null(gpa$parallel$spm$l3_spm_cpus_per_job)) gpa$parallel$spm$l3_spm_cpus_per_job <- 4
   if (is.null(gpa$parallel$spm$l3_spm_runs_per_cpu)) gpa$parallel$spm$l3_spm_runs_per_cpu <- 1
-
-  if (is.null(gpa$parallel$compute_environment$fsl) && isTRUE(grepl("(longleaf|ll\\.unc\\.edu)", gpa$nodename))) {
-    lg$info("Using default FSL compute environment for UNC Longleaf")
-    gpa$parallel$compute_environment$fsl <- c(
-      "module unload fsl", # remove any current fsl module
-      "module load fsl/6.0.7.18" # load latest version (2021)
-    )
-  }
-
-  if (is.null(gpa$parallel$compute_environment$afni) && isTRUE(grepl("(longleaf|ll\\.unc\\.edu)", gpa$nodename))) {
-    lg$info("Using default AFNI compute environment for UNC Longleaf")
-    gpa$parallel$compute_environment$afni <- c(
-      "module unload afni", # remove any current afni module
-      "module load afni/26.0.00" # load latest version (2026)
-    )
-  }
 
   if (is.null(gpa$parallel$fsl$slurm_l1_array)) {
 

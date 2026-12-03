@@ -28,3 +28,13 @@ test_that("setup_parallel_settings enforces memory floors for estimation jobs", 
   expect_identical(out$parallel$spm$l1_spm_memgb, "32")
   expect_identical(out$parallel$spm$l3_spm_memgb, "32")
 })
+
+test_that("compute environment settings are independent of the hostname", {
+  gpa <- list(scheduler = "slurm", nodename = "longleaf-login.ll.unc.edu")
+  lg <- lgr::get_logger("test/compute_environment")
+  expect_null(setup_parallel_settings(gpa, lg)$parallel$compute_environment)
+
+  environment <- list(global = "module use /path/to/modules", r = "module load site-R")
+  gpa$parallel <- list(compute_environment = environment)
+  expect_identical(setup_parallel_settings(gpa, lg)$parallel$compute_environment, environment)
+})

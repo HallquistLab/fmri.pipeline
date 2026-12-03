@@ -77,7 +77,7 @@ spm_l3_model <- function(l3_df = NULL, gpa, execute_spm = FALSE, model_type = NU
     estimation_method = "Classical",
     write_residuals = FALSE,
     print_spm_run_instructions = FALSE,
-    spm_path = "/gpfs/group/mnh5174/default/lab_resources/spm12",
+    spm_path = NULL,
     matlab_cmd = "matlab",
     matlab_args = "-batch",
     force_l3_creation = FALSE
@@ -175,7 +175,7 @@ spm_l3_model <- function(l3_df = NULL, gpa, execute_spm = FALSE, model_type = NU
         "try; run('", script_path, "'); ",
         "catch ME; disp(getReport(ME,'extended')); exit(1); end; exit(0);"
       )
-      paste(spm_settings$matlab_cmd, spm_settings$matlab_args, shQuote(cmd_str))
+      paste(shQuote(spm_settings$matlab_cmd), spm_settings$matlab_args, shQuote(cmd_str))
     }
     build_shell_call <- function(script_path) {
       compute_env <- get_compute_environment(gpa, c("spm"))

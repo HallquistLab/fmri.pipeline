@@ -458,6 +458,7 @@ extract_fsl_betas <- function(gpa, extract=NULL, level=NULL, what = c("cope", "z
     # put cache in scratch directory and reduce polling frequency to every 2 seconds since 0.2 was generating errors
     options(future.wait.interval = 2, future.wait.alpha = 1.05) # , future.progress = TRUE, future.debug=TRUE)
 
+    worker_setup <- get_compute_environment(gpa, "r")
     if (scheduler == "torque") {
       future::plan(
         future.batchtools::batchtools_torque,
@@ -469,17 +470,19 @@ extract_fsl_betas <- function(gpa, extract=NULL, level=NULL, what = c("cope", "z
             pmem = "1gb" # 1 GB per core
           ),
           sched_args = gpa$parallel$sched_args, # pass through user scheduler settings for cluster
-          compute_environment = gpa$parallel$compute_environment # pass through user compute settings for cluster
+          compute_environment = worker_setup
         )
       )
     } else if (scheduler == "slurm") {
       future::plan(
         future.batchtools::batchtools_slurm,
-        template = "slurm-simple",
+        template = system.file("templates/slurm-simple.tmpl", package = "fmri.pipeline"),
         resources = list(
           walltime = (30 * chunk_size)/cores_per_job, # 30-second request per image (upper bound)
           memory = 1024, # 1 GB per core
           ncpus = cores_per_job, # just needs one CPU within each chunk
+          sched_args = gpa$parallel$sched_args,
+          compute_environment = worker_setup,
           chunks.as.arrayjobs = FALSE
         )
       )

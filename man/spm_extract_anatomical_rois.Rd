@@ -14,8 +14,8 @@ spm_extract_anatomical_rois(
   adjust_F_index = 1,
   contrast_index = NULL,
   ncores = 1,
-  spm_path = "/gpfs/group/mnh5174/default/lab_resources/spm12",
-  matlab_path = "/opt/aci/sw/matlab/R2017b/bin"
+  spm_path = NULL,
+  matlab_path = getOption("matlab.path")
 )
 }
 \arguments{
@@ -37,9 +37,9 @@ spm_extract_anatomical_rois(
 
 \item{ncores}{number of cores to use in a parallel approach; function parallelizes over \code{l1spmdirs}}
 
-\item{spm_path}{path to spm12 installation; added to MATLAB path at runtime}
+\item{spm_path}{Optional SPM installation directory. Defaults to the SPM installation on the MATLAB path.}
 
-\item{matlab_path}{location of MATLAB binary; used with matlabr for run_matlab_code()}
+\item{matlab_path}{Optional MATLAB binary directory for matlabr. By default matlabr uses MATLAB from PATH or its configured matlab.path option.}
 }
 \description{
 This is a wrapper around the spm_extract_anatomical_rois.m script in the inst directory
