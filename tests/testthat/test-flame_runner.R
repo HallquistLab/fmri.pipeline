@@ -35,6 +35,7 @@ test_that("flame_runner uses parallel and clamps to allocation", {
     "jobs=1",
     "while [[ $# -gt 0 ]]; do",
     "  case \"$1\" in",
+    "    --quote) shift;;",
     "    --jobs|-j) jobs=\"$2\"; shift 2;;",
     "    *) break;;",
     "  esac",

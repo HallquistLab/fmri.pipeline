@@ -207,7 +207,7 @@ if [ "$has_xargs" -eq 1 ]; then
 fi
 
 if [ "$has_parallel" -eq 1 ]; then
-    "$cmd_parallel" --jobs "$njobs" "$0" --run-command {} < "$flame_list"
+    "$cmd_parallel" --jobs "$njobs" --quote "$0" --run-command {} < "$flame_list"
     status=$?
 elif [ "$has_xargs" -eq 1 ] && [ "$xargs_supports_d" -eq 1 ]; then
     "$cmd_xargs" -d '\n' -n 1 -P "$njobs" "$0" --run-command < "$flame_list"

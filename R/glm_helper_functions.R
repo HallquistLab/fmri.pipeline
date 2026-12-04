@@ -100,42 +100,17 @@ run_fsl_command <- function(args, fsldir = NULL, stdout = NULL, stderr = NULL, e
   checkmate::assert_string(stderr, null.ok = TRUE)
   checkmate::assert_logical(echo, len = 1L)
 
-  if (is.null(fsldir)) {
-    # look for FSLDIR in system environment if not passed in
-    fsldir <- Sys.getenv("FSLDIR")
-    if (isFALSE(nzchar(fsldir))) {
-      # check for FSLDIR in .bashrc or .profile
-      bashrc_fsldir <- ""
-      if (file.exists("~/.profile")) {
-        bashrc_fsldir <- system("source ~/.profile && echo $FSLDIR", intern = TRUE)
-      }
-
-      if (nzchar(bashrc_fsldir) && file.exists("~/.bashrc")) {
-        bashrc_fsldir <- system("source ~/.bashrc && echo $FSLDIR", intern = TRUE)
-      }
-
-      # Fallback: look for location of fsl feat on PATH
-      if (nzchar(bashrc_fsldir)) {
-        feat_loc <- system("command -v feat", intern = TRUE)
-        exit_code <- attr(feat_loc, "status")
-        if (!is.null(exit_code) && exit_code == 1) {
-          warning("Could not find FSL using FSLDIR or system PATH. Defaulting to Defaulting to /usr/local/fsl.")
-          fsldir <- "/usr/local/fsl"
-        } else {
-          fsldir <- dirname(dirname(feat_loc))
-        }
-      }
-    }
+  if (is.null(fsldir)) fsldir <- Sys.getenv("FSLDIR")
+  fslcmd <- args
+  if (nzchar(fsldir)) {
+    checkmate::assert_directory_exists(fsldir)
+    # Source an explicit installation in the child shell. PATH-only setups
+    # (including executable wrappers) already supply their own environment.
+    fslcmd <- paste0("export FSLDIR=", shQuote(fsldir),
+      '; export PATH="$FSLDIR/bin:$PATH"; . "$FSLDIR/etc/fslconf/fsl.sh" && ', args)
   }
-
-  checkmate::assert_file_exists(file.path(fsldir, "bin", "feat")) # make sure FSL actually exists in this folder
-
-  #Sys.setenv(LD_LIBRARY_PATH="/gpfs/group/mnh5174/default/sw/openblas/lib")
-  Sys.setenv(FSLDIR=fsldir) #export to R environment
-  fslsetup <- paste0("FSLDIR=", fsldir, "; PATH=${FSLDIR}/bin:${PATH}; . ${FSLDIR}/etc/fslconf/fsl.sh; ${FSLDIR}/bin/")
-  fslcmd <- paste0(fslsetup, args)
-  if (!is.null(stdout)) fslcmd <- paste(fslcmd, ">", stdout)
-  if (!is.null(stderr)) fslcmd <- paste(fslcmd, "2>", stderr)
+  if (!is.null(stdout)) fslcmd <- paste(fslcmd, ">", shQuote(stdout))
+  if (!is.null(stderr)) fslcmd <- paste(fslcmd, "2>", shQuote(stderr))
   if (isTRUE(echo)) cat("FSL command: ", fslcmd, "\n")
   retcode <- system(fslcmd, ...)
   return(retcode)
@@ -169,10 +144,23 @@ get_compute_environment <- function(gpa, what="all") {
   return(compute_string)
 }
 
+# The worker's R library may be mounted at a different location.
+worker_r_script <- function(relative_path, native = FALSE) {
+  expr <- sprintf("source(system.file(%s, package = 'fmri.pipeline', mustWork = TRUE))",
+    encodeString(relative_path, quote = '"'))
+  if (native && .Platform$OS.type == "windows") {
+    return(paste(shQuote(rscript_executable()), "--no-save --no-restore -e", shQuote(expr)))
+  }
+  paste("Rscript --no-save --no-restore -e", shQuote(expr, type = "sh"))
+}
+
 # Workers collect model exit codes themselves after their setup has succeeded.
 worker_setup_commands <- function(commands) {
   if (!length(commands)) return(character())
-  c("set -e", commands, "set +e")
+  # Bash 3 can ignore errexit for a failed subshell. Check the status of
+  # each configured command before continuing in the same shell.
+  checked <- lapply(commands, function(cmd) c(cmd, "case $? in 0) ;; *) exit $? ;; esac"))
+  c("set -e", unlist(checked, use.names = FALSE), "set +e")
 }
 
 gpa_uses_3dlmer <- function(gpa, l3_model_names = NULL) {
@@ -273,15 +261,14 @@ test_compute_environment <- function(gpa, what = "all", stop_on_fail = TRUE, l3_
   invisible(TRUE)
 }
 
-# Validate the SPM path on the submission host and initialize SPM during finalization.
+# Check configuration on the submitter and validate the installation inside MATLAB.
 test_spm_compute_environment <- function(gpa, stop_on_fail = TRUE, initialize = TRUE) {
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
   checkmate::assert_logical(stop_on_fail, len = 1L)
   lg <- lgr::get_logger("glm_pipeline/test_spm_compute_environment")
 
   spm_path <- gpa$glm_settings$spm$spm_path
-  if (!checkmate::test_string(spm_path, min.chars = 1L) ||
-      !checkmate::test_file_exists(file.path(spm_path, "spm.m"), access = "r")) {
+  if (!checkmate::test_string(spm_path, min.chars = 1L)) {
     msg <- "Set glm_settings$spm$spm_path to an SPM installation directory containing a readable spm.m."
     if (stop_on_fail) stop(msg, call. = FALSE) else warning(msg, call. = FALSE)
     return(invisible(FALSE))
@@ -300,6 +287,7 @@ test_spm_compute_environment <- function(gpa, stop_on_fail = TRUE, initialize = 
   compute_env <- get_compute_environment(gpa, c("spm"))
   spm_cmd <- paste0(
     "try; ",
+    "assert(exist(fullfile('", gsub("'", "''", spm_path, fixed = TRUE), "', 'spm.m'), 'file') == 2, 'Missing spm.m in configured SPM directory'); ",
     "addpath('", gsub("'", "''", spm_path, fixed = TRUE), "'); ",
     "spm('defaults','fmri'); ",
     "spm_get_defaults('cmdline',1); ",

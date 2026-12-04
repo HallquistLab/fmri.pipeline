@@ -3,11 +3,10 @@ test_that("FSL estimates and revalidates the L1, L2 and L3 chain", {
   skip_if(Sys.getenv("RUN_FEAT_INTEGRATION") != "true")
   skip_if_not(nzchar(Sys.which("feat")))
   root <- withr::local_tempdir()
-  config <- file.path(root, "fsl_sub.yml")
-  writeLines("method: shell", config)
-  withr::local_envvar(c(FSLSUB_CONF = config, TMPDIR = root))
+  withr::local_envvar(c(TMPDIR = root))
   gpa <- create_mock_gpa(n_subjects = 3, n_runs = 2, include_l1_models = TRUE, output_directory = root)
   gpa$lgr_threshold <- "warn"
+  gpa$output_locations$scheduler_scripts <- file.path(root, "scheduler scripts")
   gpa$multi_run <- TRUE
   gpa$use_preconvolve <- TRUE
   gpa$glm_settings <- list(fsl = list())

@@ -54,11 +54,7 @@ generate_spm_contrasts <- function(output_dir, condition_contrasts=TRUE, unit_co
     if (system(extract_cmd) != 0L) stop("SPM design extraction failed.")
   }
 
-  setup_script <- system.file("Rscript", "setup_spm_contrasts.R", package="fmri.pipeline")
-  stopifnot(file.exists(setup_script))
-
-  rscript_cmd <- paste0(shQuote(rscript_executable()),
-    " --no-save --no-restore ", shQuote(setup_script),
+  rscript_cmd <- paste0(worker_r_script("Rscript/setup_spm_contrasts.R", native = execute),
     " -mat_file ", shQuote(mattmp),
     " -condition_contrasts ", as.character(condition_contrasts),
     " -unit_contrasts ", as.character(unit_contrasts),
@@ -170,11 +166,7 @@ generate_spm_contrasts_from_model <- function(output_dir, mobj,
     "'); catch ME; disp(getReport(ME,'extended')); exit(1); end; exit(0);")
   extract_cmd <- paste(shQuote(matlab_cmd), matlab_args, shQuote(matlab_expression))
 
-  setup_script <- system.file("Rscript", "setup_spm_contrasts_from_model.R", package="fmri.pipeline")
-  stopifnot(file.exists(setup_script))
-
-  rscript_cmd <- paste0(shQuote(rscript_executable()),
-    " --no-save --no-restore ", shQuote(setup_script),
+  rscript_cmd <- paste0(worker_r_script("Rscript/setup_spm_contrasts_from_model.R", native = execute),
     " -mat_file ", shQuote(mattmp),
     " -contrast_rds ", shQuote(spec_path),
     " -average_across_runs ", as.character(average_across_runs),

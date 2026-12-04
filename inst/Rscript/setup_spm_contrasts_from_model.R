@@ -2,15 +2,7 @@
 
 # This script generates SPM contrasts from an fmri.pipeline L1 model contrast matrix.
 
-args <- commandArgs(trailingOnly = FALSE)
-
-scriptpath <- dirname(sub("--file=", "", grep("--file=", args, fixed = TRUE, value = TRUE), fixed = TRUE))
-argpos <- grep("--args", args, fixed = TRUE)
-if (length(argpos) > 0L) {
-  args <- args[(argpos + 1):length(args)]
-} else {
-  args <- c()
-}
+args <- commandArgs(trailingOnly = TRUE)
 
 matfile <- NULL
 contrast_rds <- NULL
@@ -29,7 +21,6 @@ while (argpos <= length(args)) {
     argpos <- argpos + 2
   } else if (args[argpos] == "-spm_path") {
     spm_path <- args[argpos + 1]
-    stopifnot(dir.exists(spm_path))
     argpos <- argpos + 2
   } else if (args[argpos] == "-average_across_runs") {
     average_across_runs <- as.logical(args[argpos + 1])

@@ -10,6 +10,7 @@ test_that("interrupting a running FEAT child records failure and retains its res
   # Signal the PID recorded by the same 'feat_runner ... &' used by the scheduler.
   writeLines(c(
     paste("source", shQuote(runner)),
+    'unset FSLDIR', 'fsl_sub() { echo "method: shell"; }',
     "feat_level=1", "feat_binary=estimator", "feat_use_retry=0",
     "write_job_manifest() { :; }", "Rscript() { :; }",
     'estimator() { touch "$odir/started"; exec sleep 10; }',

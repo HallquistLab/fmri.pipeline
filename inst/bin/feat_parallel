@@ -70,9 +70,8 @@
 #   University, to negotiate a licence. Contact details are:
 #   fsl@innovation.ox.ac.uk quoting reference Reference Project 9564, FSL.
 
-# the next line restarts using wish \
-exec $FSLTCLSH "$0" "$@"
-#exec /bin/tcsh "$0" "$@"
+# The shell sources the launcher; Tcl treats the continued line as a comment. \
+. "$(dirname "$0")/tcl/launch_feat.sh"
 
 #source tcl/fslstart.tcl
 set FSLDIR        $env(FSLDIR)
@@ -89,6 +88,11 @@ set OS         [ exec uname ]
 
 #dynamically use script location to find tcl subfolder
 set localfeat [ file dirname [ file normalize [ info script ] ] ]
+# fsl_sub serializes its command as shell text. Resolve the staged helper by
+# name so a batch directory with spaces stays a single PATH entry.
+if { [lindex [split $env(PATH) :] 0] ne $localfeat } {
+    set env(PATH) "${localfeat}:$env(PATH)"
+}
 #set localfeat [ file dirname [ file normalize [ $argv0 ] ] ] 
 #puts "local ${localfeat}"
 
@@ -249,7 +253,7 @@ if { $fmri(featwatcher_yn) } {
      }
 
     if { ( $fmri(filtering_yn) ||  $fmri(stats_yn) ) && $fmri(inputtype) == 2 } {
-	set initID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -I $session -init" -b 10 -N feat0_init -l logs ]
+	set initID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -I $session -init" -b 10 -N feat0_init -l logs ]
     }
 
 
@@ -272,7 +276,7 @@ if { $fmri(featwatcher_yn) } {
 	set prestatsTime [ expr $prestatsTime + $howlong ]
      }
      if { $fmri(inputtype) == 2 } {
-	set prestatsID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -I $session -prestats" -b $prestatsTime -h $initID $jobHalt -N feat2_pre -l logs ]
+	set prestatsID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -I $session -prestats" -b $prestatsTime -h $initID $jobHalt -N feat2_pre -l logs ]
      }
      set actualEVs $fmri(evs_real)
      if { $fmri(motionevsbeta) != "" } {
@@ -294,10 +298,10 @@ if { $fmri(featwatcher_yn) } {
     if { $fmri(stats_yn) } {
 	#This seems to be an fairly accurate estimate, for old-style feat, revisit when contrast film_gls goes on the system
 	set howlong [ expr int ( ceil($fmri(totalVoxels)/1e7) * ( $fmri(totalVoxels) *  $fmri(npts)  * $actualEVs / 1e11 ) + 1 ) ]
-	set statsID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -I $session -stats" -b $howlong -h $prestatsID -N feat3_film -l logs ]
-	set poststatsID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -poststats 0 " -b 119 -h $statsID -N feat4_post -l logs ]
+	set statsID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -I $session -stats" -b $howlong -h $prestatsID -N feat3_film -l logs ]
+	set poststatsID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -poststats 0 " -b 119 -h $statsID -N feat4_post -l logs ]
     }
-    fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -stop" -b 1 -h $prestatsID -h $statsID -h $poststatsID -N feat5_stop -l logs
+    fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -stop" -b 1 -h $prestatsID -h $statsID -h $poststatsID -N feat5_stop -l logs
 } 
 
 if { [ lindex $argv 0 ] == "" } {
@@ -583,7 +587,7 @@ fsl:echo report_stats.html "</BODY></HTML>"
 
 #
 
-set preID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -gfeatprep" -b 60 -N feat2_pre -l logs ]
+set preID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -gfeatprep" -b 60 -N feat2_pre -l logs ]
 set allID ""
 
 for { set session 1 } { $session <= $fmri(multiple) } { incr session 1 } {
@@ -681,17 +685,17 @@ set logout ${GFD}/logs/feat1
 
         set howlong 60
         if { $fmri(robust_yn) } { set howlong [ expr int( $fmri(npts) * $fmri(evs_real) / 10 ) ] }
-	set ID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -I $session -flame1" -b 60 -N feat3a_flame -h $preID -l logs ]
+	set ID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -I $session -flame1" -b 60 -N feat3a_flame -h $preID -l logs ]
 	#set ID [ fsl:exec "./.flame" -b $howlong -N feat3b_flame -h $ID -l logs -f ]
-	set ID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -P $njobs -flame2" -b $howlong -N feat3b_flame -h $ID -l logs ]
-	set ID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -flame3" -b 60 -N feat3c_flame -h $ID -l logs ]
-	set ID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -poststats 1" -b 60 -N feat4_post -h $ID -l logs ]
-	set allID "$allID -h [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -stop" -b 1 -h $ID -N feat5_stop -l logs ]"
+	set ID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -P $njobs -flame2" -b $howlong -N feat3b_flame -h $ID -l logs ]
+	set ID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -flame3" -b 60 -N feat3c_flame -h $ID -l logs ]
+	set ID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -poststats 1" -b 60 -N feat4_post -h $ID -l logs ]
+	set allID "$allID -h [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -stop" -b 1 -h $ID -N feat5_stop -l logs ]"
 	cd ..
     }
 }
 
-fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $GFD -stop" -b 1 $allID -N feat5_stop -l logs
+fsl:exec "feat_parallel ${fsfroot}.fsf -D $GFD -stop" -b 1 $allID -N feat5_stop -l logs
 
 	}
     } else {
@@ -905,7 +909,7 @@ if { $fmri(icaopt) > 1 } {
 }
 
 #
-    set ID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -I $session -init" -b 10 -N feat1a_init -l logs ]
+    set ID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -I $session -init" -b 10 -N feat1a_init -l logs ]
 
 
     set howlong [ expr int( $fmri(npts) / 10 ) ] 
@@ -915,7 +919,7 @@ if { $fmri(icaopt) > 1 } {
 
 
 
-    set ID [ fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -I $session -prestats" -b $howlong -h $ID -N feat2_pre -l logs ]
+    set ID [ fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -I $session -prestats" -b $howlong -h $ID -N feat2_pre -l logs ]
     set ALLID "$ALLID -h $ID"
 
 
@@ -961,13 +965,13 @@ if { [ file exists $fmri(ts_model_mat) ] && [ file exists $fmri(ts_model_con) ] 
 #
 	set ID [ fsl:exec "$thecommand" -b $howlong -h $ID -N feat4_ica -l logs ]
     }
-    fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $FD -stop" -b 1 -h $ID -N feat5_stop -l logs
+    fsl:exec "feat_parallel ${fsfroot}.fsf -D $FD -stop" -b 1 -h $ID -N feat5_stop -l logs
 }
 
 if { $fmri(icaopt) > 1 } {
     cd $GFD
-    set ID [ fsl:exec "${localfeat}/feat_parallel ${GFD}/design.fsf -D $GFD -gica" -b 180 $ALLID -N feat4_gica -l logs ]
-    fsl:exec "${localfeat}/feat_parallel ${fsfroot}.fsf -D $GFD -stop" -b 1 -h $ID -N feat5_stop -l logs
+    set ID [ fsl:exec "feat_parallel ${GFD}/design.fsf -D $GFD -gica" -b 180 $ALLID -N feat4_gica -l logs ]
+    fsl:exec "feat_parallel ${fsfroot}.fsf -D $GFD -stop" -b 1 -h $ID -N feat5_stop -l logs
 }
 
 #
