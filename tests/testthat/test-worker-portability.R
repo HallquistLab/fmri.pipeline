@@ -139,3 +139,18 @@ test_that("the FEAT driver preserves paths through a word-splitting FSL Tcl wrap
   expect_equal(attr(output, "status"), 19L)
   expect_identical(as.character(output), c(driver, "2", "model file.fsf", "two words"))
 })
+
+test_that("GNU parallel runs FLAME slices from a batch path with spaces", {
+  skip_on_os("windows")
+  parallel_bin <- Sys.which("parallel")
+  skip_if(!nzchar(parallel_bin) || !any(grepl("GNU parallel",
+    system2(parallel_bin, "--version", stdout = TRUE))))
+  root <- file.path(withr::local_tempdir(), "shared batch files")
+  dir.create(root)
+  withr::local_dir(root)
+  runner <- system.file("bin/flame_runner", package = "fmri.pipeline", mustWork = TRUE)
+  expect_true(file.copy(runner, root, copy.mode = TRUE))
+  writeLines("touch 'finished slice'", "commands")
+  expect_equal(system2(file.path(root, "flame_runner"), c("commands", "1")), 0L)
+  expect_true(file.exists("finished slice"))
+})
