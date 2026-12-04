@@ -5,7 +5,9 @@ test_that("R batch jobs and scheduler submission accept a project directory with
   withr::local_dir(root)
   # R CMD check sets a test startup script relative to its own working directory.
   withr::local_envvar(c(R_TESTS = ""))
+  # Model a worker that selects its own R even when check masks R on the parent PATH.
   job <- R_batch_job$new(batch_directory = root, scheduler = "local",
+    batch_code = paste0("export PATH=", shQuote(R.home("bin")), ':"$PATH"'),
     r_code = "writeLines('ran', 'result')", print_session_info = FALSE)
   job$generate()
   script <- list.files(root, pattern = "\\.sh$", full.names = TRUE)
