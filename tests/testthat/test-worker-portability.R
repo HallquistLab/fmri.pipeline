@@ -116,3 +116,26 @@ test_that("group FEAT and SPM stage helpers on the analysis filesystem", {
   expect_identical(readLines(file.path(model, "spm_setup_token.txt")), token)
   expect_true(get_spm_status(model)$spm_complete)
 })
+
+test_that("the FEAT driver preserves paths through a word-splitting FSL Tcl wrapper", {
+  skip_on_os("windows")
+  tcl <- Sys.which("tclsh")
+  skip_if(!nzchar(tcl))
+  root <- file.path(withr::local_tempdir(), "shared batch files")
+  dir.create(root)
+  staged <- stage_feat_worker_files(root, 3L)
+  driver <- file.path(staged, "probe")
+  wrapper <- file.path(root, "site Tcl")
+  # Reuse the installed driver's shell entry point, then inspect Tcl's argv.
+  lines <- readLines(file.path(staged, "feat_parallel"))
+  entry <- grep("launch_feat.sh", lines, fixed = TRUE)
+  writeLines(c(lines[seq_len(entry)], "puts $argv0", "puts $argc", "puts [lindex $argv 0]",
+    "puts [lindex $argv 1]", "exit 19"), driver)
+  writeLines(c("#!/bin/sh", paste("exec", shQuote(tcl), "$*")), wrapper)
+  Sys.chmod(c(driver, wrapper), "0755")
+  withr::local_envvar(c(FSLTCLSH = wrapper))
+  output <- suppressWarnings(system2("sh", shQuote(c(driver, "model file.fsf", "two words")),
+    stdout = TRUE, stderr = TRUE))
+  expect_equal(attr(output, "status"), 19L)
+  expect_identical(as.character(output), c(driver, "2", "model file.fsf", "two words"))
+})

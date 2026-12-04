@@ -70,9 +70,8 @@
 #   University, to negotiate a licence. Contact details are:
 #   fsl@innovation.ox.ac.uk quoting reference Reference Project 9564, FSL.
 
-# the next line restarts using wish \
-exec $FSLTCLSH "$0" "$@"
-#exec /bin/tcsh "$0" "$@"
+# The shell sources the launcher; Tcl treats the continued line as a comment. \
+. "$(dirname "$0")/tcl/launch_feat.sh"
 
 #source tcl/fslstart.tcl
 set FSLDIR        $env(FSLDIR)
