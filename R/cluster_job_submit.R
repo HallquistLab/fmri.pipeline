@@ -163,10 +163,10 @@ cluster_job_submit <- function(script, scheduler="slurm", sched_args=NULL,
       "& echo $! >", shQuote(sub_pid)))
     jobid <- if (file.exists(sub_pid)) scan(file = sub_pid, what = "char", sep = "\n", quiet = TRUE) else ""
   } else {
-    cmd <- paste(scheduler, sched_args, script)
+    cmd <- paste(scheduler, sched_args, shQuote(script))
     if (isTRUE(echo)) cat(cmd, "\n")
     # submit the job script and return the jobid
-    jobres <- system2(scheduler, args = paste(sched_args, script), stdout = sub_stdout, stderr = sub_stderr)
+    jobres <- system2(scheduler, args = c(sched_args, shQuote(script)), stdout = sub_stdout, stderr = sub_stderr)
     jobid <- if (file.exists(sub_stdout)) scan(file = sub_stdout, what = "char", sep = "\n", quiet = TRUE) else ""
   }
 

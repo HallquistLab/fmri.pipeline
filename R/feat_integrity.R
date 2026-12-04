@@ -285,6 +285,23 @@ feat_worker_setup <- function(gpa, fsfs, token) {
     "trap release_setup_locks EXIT", worker_setup_commands(commands), "trap - EXIT")
 }
 
+# Bash and Tcl may run outside the container that supplies R. Copy their
+# helpers beside the batch scripts, preserving the relative Tcl library layout.
+stage_feat_worker_files <- function(parent, level) {
+  dest <- tempfile("feat_tools_", tmpdir = parent)
+  if (!dir.create(dest)) stop("Could not create FEAT worker directory: ", dest)
+  files <- "bash/gen_feat_reg_dir"
+  if (level == 3L) files <- c(files, "bin/feat_parallel", "bin/flame_runner",
+    "bin/tcl", "bash/run_feat_with_outlier_retry.sh")
+  for (file in files) {
+    src <- system.file(file, package = "fmri.pipeline", mustWork = TRUE)
+    if (!file.copy(src, dest, recursive = dir.exists(src), copy.mode = TRUE)) {
+      stop("Could not stage FEAT helper: ", file)
+    }
+  }
+  dest
+}
+
 feat_execute_local <- function(fsf, gpa) {
   token <- basename(tempfile("feat_local_"))
   feat_reserve(fsf, token)
@@ -298,13 +315,13 @@ feat_execute_local <- function(fsf, gpa) {
     gpa$glm_settings$fsl$failed_l1_folder_action %||% "delete",
     gpa$glm_settings$fsl$incomplete_l1_folder_action %||% "delete")
   if (status$feat_dir_exists && action == "keep") return(invisible(0L))
-  script <- tempfile(fileext = ".sh")
-  on.exit(unlink(script), add = TRUE)
+  tools_dir <- stage_feat_worker_files(dirname(fsf), 1L)
+  on.exit(unlink(tools_dir, recursive = TRUE), add = TRUE)
+  script <- file.path(tools_dir, "run.sh")
   writeLines(c("#!/bin/bash", feat_worker_setup(gpa, fsf, token),
     "feat_binary=feat", "feat_use_retry=0", "feat_level=1", "write_job_manifest() { :; }",
-    paste0("feat_integrity_script=", shQuote(system.file("bin", "feat_integrity.R", package = "fmri.pipeline"))),
-    paste0("feat_reg_script=", shQuote(system.file("bash", "gen_feat_reg_dir", package = "fmri.pipeline"))),
-    paste("source", shQuote(system.file("bash", "feat_runner.sh", package = "fmri.pipeline"))),
+    paste0("feat_reg_script=", shQuote(file.path(tools_dir, "gen_feat_reg_dir"))),
+    readLines(system.file("bash", "feat_runner.sh", package = "fmri.pipeline")),
     paste("feat_runner", paste(shQuote(c(fsf, setup$output_dir, token, action)), collapse = " "))), script)
   launched <- TRUE
   result <- system2("bash", shQuote(script))

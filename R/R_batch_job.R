@@ -113,7 +113,7 @@ R_batch_job <- R6::R6Class("batch_job",
             extra = tools::file_path_sans_ext(basename(private$get_batch_file_name())),
             job_var = "JOBID"
           ),
-          "cd $SLURM_SUBMIT_DIR",
+          'cd "$SLURM_SUBMIT_DIR" || exit $?',
           self$batch_code
         )
       } else if (self$scheduler %in% c("torque", "qsub")) {
@@ -150,7 +150,7 @@ R_batch_job <- R6::R6Class("batch_job",
             extra = tools::file_path_sans_ext(basename(private$get_batch_file_name())),
             job_var = "JOBID"
           ),
-          "cd $PBS_O_WORKDIR",
+          'cd "$PBS_O_WORKDIR" || exit $?',
           self$batch_code
         )
       } else {
@@ -162,8 +162,12 @@ R_batch_job <- R6::R6Class("batch_job",
         )
       }
 
-      # syntax <- c(syntax, paste("Rscript --vanilla", private$get_compute_file_name()))
-      syntax <- c(syntax, paste("R CMD BATCH --no-save --no-restore", private$get_compute_file_name()))
+      # R CMD BATCH splits even a quoted input filename on some R versions.
+      # Invoke the selected R directly and keep the usual transcript and timing.
+      compute <- private$get_compute_file_name()
+      transcript <- paste0(tools::file_path_sans_ext(basename(compute)), ".Rout")
+      syntax <- c(syntax, paste('R_BATCH=$$ R --no-save --no-restore --no-readline -f',
+        shQuote(compute, type = "sh"), '${R_BATCH_OPTIONS:-} >', shQuote(transcript, type = "sh"), '2>&1'))
 
       message("Writing batch script to: ", private$get_batch_file_name())
       writeLines(syntax, con = private$get_batch_file_name())
@@ -418,7 +422,7 @@ R_batch_job <- R6::R6Class("batch_job",
     sqlite_cache_obj = FALSE,
 
     #' @description Create a new R_batch_job object for execution on an HPC cluster
-    #' @param batch_directory The location of batch scripts to be generated
+    #' @param batch_directory Directory for generated batch scripts. Defaults to the user's home directory.
     #' @param parent_jobs A vector of one or more job ids that are parents to this job. This can be a named vector, to
     #'    be used in conjunction with \code{depends_on_parents} to specify which parent jobs must be completed before this
     #'    job begins.
@@ -455,15 +459,8 @@ R_batch_job <- R6::R6Class("batch_job",
       if (!is.null(batch_directory)) {
         self$batch_directory <- batch_directory
       } else {
-        hostname <- Sys.info()["nodename"]
-        user <- Sys.info()["user"]
-        if (isTRUE(grepl("longleaf", hostname))) {
-          self$batch_directory <- glue("/work/users/{substr(user, 1, 1)}/{substr(user, 2, 2)}/{user}")
-          message(glue("On Longleaf, defaulting to batch_directory on the scratch system: {self$batch_directory}"))
-        } else {
-          self$batch_directory <- normalizePath(("~/"))
-          message(glue("Defaulting batch_directory to your home directory: {self$batch_directory}"))
-        }
+        self$batch_directory <- normalizePath("~/")
+        message(glue("Defaulting batch_directory to your home directory: {self$batch_directory}"))
       }
       if (!is.null(parent_jobs)) self$parent_jobs <- parent_jobs
       if (!is.null(job_name)) self$job_name <- as.character(job_name)

@@ -16,7 +16,6 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
 
   lg <- lgr::get_logger(paste0("glm_pipeline/spm_l", level, "_estimation"))
   lg$set_threshold(gpa$lgr_threshold)
-  upd_job_status_path <- system.file("bin/upd_job_status.R", package = "fmri.pipeline")
 
   if (level == 1L) {
     if (!checkmate::test_class(gpa$l1_model_setup, "l1_setup")) {
@@ -106,7 +105,8 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
     return(NULL)
   }
 
-  current <- vapply(to_run_dirs, spm_setup_current, logical(1))
+  current <- vapply(to_run_dirs, spm_setup_current, logical(1)) &
+    file.exists(file.path(to_run_dirs, "spm_write_output_manifest.m"))
   if (any(!current)) stop("SPM setup is missing or stale; rerun setup_l", level,
                          "_models before submitting: ", paste(to_run_dirs[!current], collapse = ", "))
 
@@ -148,7 +148,7 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
         "",
         worker_setup_commands(get_compute_environment(gpa, c("spm", "r"))),
         "",
-        "cd $SLURM_SUBMIT_DIR"
+        'cd "$SLURM_SUBMIT_DIR" || exit $?'
       )
     }
   } else if (gpa$scheduler %in% c("torque", "qsub")) {
@@ -173,7 +173,7 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
         "",
         worker_setup_commands(get_compute_environment(gpa, c("spm", "r"))),
         "",
-        "cd $PBS_O_WORKDIR"
+        'cd "$PBS_O_WORKDIR" || exit $?'
       )
     }
   } else {
@@ -203,6 +203,8 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
   joblist <- rep(NA_character_, njobs)
 
   tracking_sqlite_db <- gpa$output_locations$sqlite_db
+  tracking_cmd <- if (is.null(tracking_sqlite_db)) ":" else paste(
+    worker_r_script("bin/upd_job_status.R"), '--job_id "$job_id" --sqlite_db', shQuote(tracking_sqlite_db))
   for (j in seq_len(njobs)) {
     outfile <- file.path(spm_output_directory, paste0("spmsep_l", level, "_", j, "_", submission_id, file_suffix))
     job_name <- paste0("spmsep_l", level, "_", j)
@@ -233,11 +235,11 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
       "    echo $kill_time > \"${odir}/.spm_fail\"",
       paste0("    write_job_manifest \"${odir}\" \"spm_l", level, "\" \"FAILED\" \"${odir}\""),
       "  fi",
-      paste("  Rscript", upd_job_status_path, "--job_id", "\"$job_id\"", "--sqlite_db", tracking_sqlite_db, "--status", "FAILED"),
+      paste(tracking_cmd, "--status", "FAILED"),
       "  exit 1",
       "}",
       "trap spm_killed SIGTERM",
-      paste("Rscript", upd_job_status_path, "--job_id", "\"$job_id\"", "--sqlite_db", tracking_sqlite_db, "--status", "STARTED"),
+      paste(tracking_cmd, "--status", "STARTED"),
       "",
       sep = "\n",
       file = outfile,
@@ -265,7 +267,7 @@ run_spm_sepjobs <- function(gpa, level = 1L, model_names = NULL, rerun = FALSE, 
       "else",
       "  job_status=\"COMPLETED\"",
       "fi",
-      paste("Rscript", upd_job_status_path, "--job_id", "\"$job_id\"", "--sqlite_db", tracking_sqlite_db, "--status", "\"${job_status}\""),
+      paste(tracking_cmd, "--status", "\"${job_status}\""),
       "if [ \"${job_status}\" = \"FAILED\" ]; then",
       "  exit 1",
       "fi",
@@ -695,7 +697,7 @@ spm_extract_anatomical_rois <- function(l1spmdirs, masks, threshold=0.2, threshd
     names(masks) <- sub("(\\.hdr|\\.nii|\\.img)(\\.gz)*$", "", basename(masks), perl=TRUE) #develop basic naming scheme
   }
 
-  if (!is.null(spm_path)) checkmate::assert_directory_exists(spm_path)
+  checkmate::assert_string(spm_path, min.chars = 1L, null.ok = TRUE)
   if (!is.null(matlab_path)) {
     checkmate::assert_directory_exists(matlab_path)
     old_options <- options(matlab.path = matlab_path)
@@ -735,7 +737,10 @@ spm_extract_anatomical_rois <- function(l1spmdirs, masks, threshold=0.2, threshd
   )
 
   #contains matlab scripts for extraction
-  matlab_scripts <- system.file("matlab", package = "fmri.pipeline", mustWork = TRUE)
+  roi_helper <- system.file("matlab/spm_extract_anatomical_rois.m", package = "fmri.pipeline", mustWork = TRUE)
+  matlab_scripts <- tempfile("spm_roi_", tmpdir = nifti_tmpdir)
+  if (!dir.create(matlab_scripts) || !file.copy(roi_helper, matlab_scripts)) stop("Could not stage MATLAB ROI helper")
+  on.exit(unlink(matlab_scripts, recursive = TRUE), add = TRUE)
 
   res <- foreach(dd=iter(l1spmdirs), .packages="matlabr") %dopar% {
     #set the matlab path for matlabr in each worker

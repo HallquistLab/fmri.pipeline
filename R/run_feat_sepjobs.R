@@ -25,10 +25,6 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
 
   # retreive sqlite_db
   tracking_sqlite_db <- gpa$output_locations$sqlite_db
-  # retrieve cmd line update function
-  upd_job_status_path <- system.file("bin/upd_job_status.R", package = "fmri.pipeline")
-  log_flame_fallbacks_path <- system.file("bin/log_flame_runner_fallbacks.R", package = "fmri.pipeline")
-
   # TODO: support named subsetting in model_names, like list(l1_model="pe_only", l2_model=c("l2_1", "l2_2"))
   # level-specific copy-paste is a bit clunky here, but at least it's clear...
   if (level == 1) {
@@ -200,6 +196,18 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
         "cd \"$PBS_O_WORKDIR\""
       )
     }
+  } else if (gpa$scheduler %in% c("local", "sh")) {
+    file_suffix <- ".sh"
+    preamble <- function(job_name, extra, batch_file, fsfs) {
+      c("#!/bin/bash", "job_id=$$", "scheduler_name=local",
+        paste0("job_name=", shQuote(job_name)),
+        paste0("batch_directory=", shQuote(child_log_directory)),
+        paste0("batch_file=", shQuote(batch_file)),
+        scheduler_runtime_log_assignment("local", child_log_directory, job_name, extra),
+        'exec > "$scheduler_log" 2>&1', feat_worker_setup(gpa, fsfs, extra))
+    }
+  } else {
+    stop("Unknown FEAT scheduler: ", gpa$scheduler)
   }
 
   if (!file.exists(feat_output_directory)) {
@@ -226,12 +234,13 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
   auto_retry_l3_excessive_outliers <- isTRUE(gpa$glm_settings$fsl$auto_retry_l3_excessive_outliers) ||
     is.null(gpa$glm_settings$fsl$auto_retry_l3_excessive_outliers)
 
+  tools_dir <- stage_feat_worker_files(feat_output_directory, level)
   if (level == 3) {
     njobs <- length(to_run) # parallel across slices, one job per model
-    feat_binary <- system.file("bin/feat_parallel", package = "fmri.pipeline")
+    feat_binary <- file.path(tools_dir, "feat_parallel")
     stopifnot(file.exists(feat_binary))
     if (isTRUE(auto_retry_l3_excessive_outliers)) {
-      feat_retry_binary <- system.file("bash/run_feat_with_outlier_retry.sh", package = "fmri.pipeline")
+      feat_retry_binary <- file.path(tools_dir, "run_feat_with_outlier_retry.sh")
       stopifnot(file.exists(feat_retry_binary))
       lg$info("L3 auto-retry for excessive outlier failures is enabled.")
     } else {
@@ -262,12 +271,11 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
     rows <- match(thisrun, feat_job_df$feat_fsf)
     variables <- c(feat_binary = feat_binary, feat_level = level,
       feat_use_retry = as.integer(level == 3L && isTRUE(auto_retry_l3_excessive_outliers)),
-      feat_retry_binary = feat_retry_binary, feat_fallback_logger = log_flame_fallbacks_path,
+      feat_retry_binary = feat_retry_binary, feat_log_fallbacks = 1L,
       feat_log_txt = estimation_log_txt, feat_log_json = estimation_log_json,
       feat_log_threshold = as.character(gpa$lgr_threshold),
-      feat_integrity_script = system.file("bin", "feat_integrity.R", package = "fmri.pipeline"),
-      feat_reg_script = system.file("bash", "gen_feat_reg_dir", package = "fmri.pipeline"))
-    tracking_cmd <- if (!is.null(tracking_sqlite_db)) paste("Rscript", shQuote(upd_job_status_path),
+      feat_reg_script = file.path(tools_dir, "gen_feat_reg_dir"))
+    tracking_cmd <- if (!is.null(tracking_sqlite_db)) paste(worker_r_script("bin/upd_job_status.R"),
       "--job_id \"$job_id\" --sqlite_db", shQuote(tracking_sqlite_db)) else "true"
     cat(c(paste0(names(variables), "=", shQuote(unname(variables))), job_manifest_shell_function(),
       readLines(system.file("bash", "feat_runner.sh", package = "fmri.pipeline")),
@@ -316,7 +324,9 @@ run_feat_sepjobs <- function(gpa, level=1L, model_names=NULL, rerun=FALSE, wait_
           stop("FEAT status changed while reserving the batch. Retry submission: ", fsf)
         }
       }
-      job <- cluster_job_submit(outfile, scheduler = gpa$scheduler, tracking_sqlite_db = tracking_sqlite_db, tracking_args = tracking_args)
+      job <- cluster_job_submit(outfile, scheduler = gpa$scheduler,
+        wait_jobs = if (gpa$scheduler %in% c("local", "sh") && any(nzchar(wait_for))) wait_for[nzchar(wait_for)],
+        tracking_sqlite_db = tracking_sqlite_db, tracking_args = tracking_args)
       if (length(job) != 1L || is.na(job) || !nzchar(job)) stop("FEAT scheduler submission did not return a job ID.")
       job
     }, error = function(e) {

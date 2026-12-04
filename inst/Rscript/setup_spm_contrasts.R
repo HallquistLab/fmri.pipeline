@@ -1,15 +1,7 @@
 #!/usr/bin/env Rscript
 
 #read in command line arguments.
-args <- commandArgs(trailingOnly = FALSE)
-
-scriptpath <- dirname(sub("--file=", "", grep("--file=", args, fixed=TRUE, value=TRUE), fixed=TRUE))
-argpos <- grep("--args", args, fixed=TRUE)
-if (length(argpos) > 0L) {
-  args <- args[(argpos+1):length(args)]
-} else {
-  args <- c()
-}
+args <- commandArgs(trailingOnly = TRUE)
 
 condition_contrasts <- FALSE
 unit_contrasts <- FALSE
@@ -33,7 +25,6 @@ while (argpos <= length(args)) {
     argpos <- argpos + 2
   } else if (args[argpos] == "-spm_path") {
     spm_path <- args[argpos+1]
-    stopifnot(dir.exists(spm_path))
     argpos <- argpos + 2
   } else {
     stop("Not sure what to do with argument: ", args[argpos])

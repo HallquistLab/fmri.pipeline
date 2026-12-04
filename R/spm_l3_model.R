@@ -314,7 +314,7 @@ spm_l3_model <- function(l3_df = NULL, gpa, execute_spm = FALSE, model_type = NU
     }
   }
 
-  if (!reuse) spm_save_setup(spm_l3_output_dir, signature, write_residuals = write_residuals)
+  spm_save_setup(spm_l3_output_dir, signature, write_residuals = write_residuals, reuse = reuse)
 
   spm_execute_model(spm_l3_output_dir, 3L, spm_settings, get_compute_environment(gpa, c("spm", "r")))
 

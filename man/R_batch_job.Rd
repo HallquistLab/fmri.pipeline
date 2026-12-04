@@ -137,7 +137,7 @@ detailed debugging and is not generally recommended because it can increase the 
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{batch_directory}}{The location of batch scripts to be generated}
+      \item{\code{batch_directory}}{Directory for generated batch scripts. Defaults to the user's home directory.}
       \item{\code{parent_jobs}}{A vector of one or more job ids that are parents to this job. This can be a named vector, to
 be used in conjunction with \code{depends_on_parents} to specify which parent jobs must be completed before this
 job begins.}

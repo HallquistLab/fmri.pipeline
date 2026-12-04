@@ -805,10 +805,10 @@ spm_l1_model <- function(
   }
   spm_syntax$contrast_cmds <- spm_contrast_cmds
 
-  if (!reuse) spm_save_setup(spm_l1_output_dir, signature, spm_syntax,
-    isTRUE(spm_settings$write_residuals) && normalize_spm_estimation_method(spm_settings$estimation_method) == "Classical")
+  spm_save_setup(spm_l1_output_dir, signature, spm_syntax,
+    isTRUE(spm_settings$write_residuals) && normalize_spm_estimation_method(spm_settings$estimation_method) == "Classical", reuse = reuse)
 
-  spm_execute_model(spm_l1_output_dir, 1L, spm_settings, spm_compute_env)
+  spm_execute_model(spm_l1_output_dir, 1L, spm_settings, get_compute_environment(gpa, c("spm", "r")))
 
   spm_script_files <- list.files(spm_l1_output_dir, pattern = "\\.m$", full.names = FALSE)
   lg$debug(

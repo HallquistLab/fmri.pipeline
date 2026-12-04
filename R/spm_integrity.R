@@ -34,16 +34,20 @@ spm_invalidate_setup <- function(outdir) {
   writeLines("Setup must finish before this model can run.", file.path(outdir, ".spm_invalidated"))
 }
 
-spm_save_setup <- function(outdir, signature, syntax = NULL, write_residuals = FALSE) {
-  saveRDS(list(signature = signature, syntax = syntax), file.path(outdir, "spm_setup.rds"))
-  token <- unname(tools::md5sum(file.path(outdir, "spm_setup.rds")))
-  writeLines(token, file.path(outdir, "spm_setup_token.txt"))
+spm_save_setup <- function(outdir, signature, syntax = NULL, write_residuals = FALSE, reuse = FALSE) {
+  # A launcher-only upgrade must preserve validation tokens for completed models.
+  if (reuse && file.exists(file.path(outdir, "spm_write_output_manifest.m"))) return(invisible(NULL))
+  if (!reuse) {
+    saveRDS(list(signature = signature, syntax = syntax), file.path(outdir, "spm_setup.rds"))
+    token <- unname(tools::md5sum(file.path(outdir, "spm_setup.rds")))
+    writeLines(token, file.path(outdir, "spm_setup_token.txt"))
+  }
   helper <- system.file("matlab", "spm_write_output_manifest.m", package = "fmri.pipeline")
-  stopifnot(file.exists(helper))
+  if (!file.copy(helper, outdir, overwrite = TRUE)) stop("Could not stage MATLAB validation helper in ", outdir)
   esc <- function(x) gsub("'", "''", x, fixed = TRUE)
   writeLines(c(
     if (!is.null(signature$spec$settings$spm_path)) paste0("addpath('", esc(signature$spec$settings$spm_path), "');"),
-    paste0("addpath('", esc(dirname(helper)), "');"),
+    "addpath(fileparts(mfilename('fullpath')));",
     paste0("spm_write_output_manifest('", esc(outdir), "', ", as.integer(write_residuals), ");")),
     file.path(outdir, "validate_spm_outputs.m"))
   unlink(file.path(outdir, ".spm_invalidated"))

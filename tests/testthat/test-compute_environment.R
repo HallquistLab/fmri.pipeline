@@ -95,17 +95,30 @@ test_that("SPM checks support an absolute launcher and require an installation p
 
   expect_true(test_compute_environment(gpa, "spm"))
   expect_error(test_spm_compute_environment(gpa), "glm_settings\\$spm\\$spm_path")
-  spm_path <- withr::local_tempdir()
-  file.create(file.path(spm_path, "spm.m"))
+  spm_path <- file.path(bin_dir, "only inside MATLAB")
+  expect_false(dir.exists(spm_path))
+  make_fake_executable(bin_dir, "MATLAB launcher",
+    'case "$*" in *"only inside MATLAB"*"spm.m"*) exit 0;; *) exit 2;; esac')
   gpa$glm_settings$spm$spm_path <- spm_path
   expect_true(test_spm_compute_environment(gpa))
+  make_fake_executable(bin_dir, "MATLAB launcher", "exit 0")
   model <- structure(list(contrasts = matrix(1, dimnames = list("A", "trial.A"))),
     class = c("l1_model_spec", "list"))
   commands <- list(
     generate_spm_contrasts(bin_dir, matlab_cmd = matlab_cmd),
     generate_spm_contrasts_from_model(bin_dir, model, matlab_cmd = matlab_cmd)
   )
-  for (cmd in commands) expect_identical(system(cmd$extract_cmd), 0L)
+  marker <- file.path(bin_dir, "worker-args")
+  make_fake_executable(bin_dir, "Rscript", paste('printf "%s\\n" "$@" >', shQuote(marker)))
+  withr::local_path(bin_dir)
+  for (cmd in commands) {
+    expect_identical(system(cmd$extract_cmd), 0L)
+    expect_identical(system(cmd$setup_cmd), 0L)
+    args <- readLines(marker)
+    expect_true(any(grepl("source(system.file(", args, fixed = TRUE)))
+    expect_true("-mat_file" %in% args)
+    unlink(marker)
+  }
   make_fake_executable(bin_dir, "MATLAB launcher", "echo 'failed to initialize' >&2; exit 1")
   expect_true(test_spm_compute_environment(gpa, initialize = FALSE))
   expect_error(test_spm_compute_environment(gpa), "failed to initialize")

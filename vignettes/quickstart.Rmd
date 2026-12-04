@@ -376,6 +376,19 @@ For local installations, use shell commands such as
 `export PATH=/path/to/bin:$PATH` or source a setup script. Leave fields empty
 when the required tools are already available in the job shell.
 
+FEAT runs its child processes inside the allocation made by the pipeline.
+It checks the effective method with `fsl_sub --show_config` and selects
+`method: shell` for the model if needed. If a personal configuration overrides
+that setting, the worker stops before touching existing results. Set
+`method: shell` in that configuration to run FEAT.
+
+For containerized jobs, mount the analysis, input data, and batch directories
+at the paths recorded in the analysis. The R worker resolves package scripts
+in its own library. FEAT stages its shell and Tcl helpers beside the batch
+scripts, and SPM stages its MATLAB validation helper in the model directory.
+Set `spm_path` to the SPM installation path visible to the configured MATLAB
+launcher.
+
 For saved analyses that still contain the former Longleaf commands, use the
 menu to edit them or replace `gpa$parallel$compute_environment` with your own
 command list.

@@ -86,7 +86,7 @@ run_3dlmer_sepjobs <- function(gpa, level=3L, model_names=NULL, rerun=FALSE, wai
         "",
         worker_setup_commands(get_compute_environment(gpa, c("afni", "r"))),
         "",
-        "cd $SLURM_SUBMIT_DIR"
+        'cd "$SLURM_SUBMIT_DIR" || exit $?'
       )
     } else {
       # Torque fallback...
@@ -109,7 +109,7 @@ run_3dlmer_sepjobs <- function(gpa, level=3L, model_names=NULL, rerun=FALSE, wai
         "",
         worker_setup_commands(get_compute_environment(gpa, c("afni", "r"))),
         "",
-        "cd $PBS_O_WORKDIR"
+        if (gpa$scheduler %in% c("torque", "qsub")) 'cd "$PBS_O_WORKDIR" || exit $?'
       )
     }
     

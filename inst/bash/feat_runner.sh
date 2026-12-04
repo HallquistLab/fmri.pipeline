@@ -31,7 +31,7 @@ feat_runner() {
     fi
     # Interrupted FSL descendants may still be active: retain the lock conservatively.
     if [ "$interrupted" = 0 ] && [ "$(cat "$lock/owner" 2>/dev/null)" = "$token" ]; then
-      rm -f "$lock/owner"
+      rm -f "$lock/owner" "$lock/fsl_sub.yml"
       rmdir "$lock"
     fi
     exit "$exit_code"
@@ -43,7 +43,20 @@ feat_runner() {
   }
   trap finish_feat EXIT
   trap interrupt_feat TERM INT HUP
-  Rscript "$feat_integrity_script" prepare "$fsf" "$action" || exit $?
+  # A scheduler owns this outer job. FEAT must finish its fsl_sub children
+  # before validation or lock release. Preserve other effective site settings.
+  local fsl_sub="${FSLDIR:+$FSLDIR/bin/}fsl_sub" config
+  config=$("$fsl_sub" --show_config) || { echo "Cannot verify the fsl_sub method before FEAT" >&2; exit 1; }
+  if ! grep -qx 'method: shell' <<< "$config"; then
+    export FSLSUB_CONF="$lock/fsl_sub.yml"
+    sed 's/^method: .*/method: shell/' <<< "$config" > "$FSLSUB_CONF" || exit 1
+    config=$("$fsl_sub" --show_config) || exit 1
+    if ! grep -qx 'method: shell' <<< "$config"; then
+      echo "FEAT requires synchronous fsl_sub execution. Configure fsl_sub with method: shell." >&2
+      exit 1
+    fi
+  fi
+  Rscript -e 'source(system.file("bin/feat_integrity.R", package="fmri.pipeline", mustWork=TRUE))' prepare "$fsf" "$action" || exit $?
   started=1
   if [ "${feat_use_retry:-0}" = 1 ]; then
     "$feat_retry_binary" "$feat_binary" "$fsf" "$njobs" &
@@ -56,12 +69,12 @@ feat_runner() {
   wait "$feat_pid"
   exit_code=$?
   feat_pid=
-  if [ -n "${feat_fallback_logger:-}" ]; then
-    Rscript "$feat_fallback_logger" --feat_dir "$odir" --level "$feat_level" \
+  if [ "${feat_log_fallbacks:-0}" = 1 ]; then
+    Rscript -e 'source(system.file("bin/log_flame_runner_fallbacks.R", package="fmri.pipeline", mustWork=TRUE))' --feat_dir "$odir" --level "$feat_level" \
       --log_txt "${feat_log_txt:-NULL}" --log_json "${feat_log_json:-NULL}" \
       --threshold "${feat_log_threshold:-warn}" || true
   fi
   [ "$exit_code" -eq 0 ] || exit "$exit_code"
   if [ "$feat_level" = 1 ]; then bash "$feat_reg_script" "$odir" || exit $?; fi
-  Rscript "$feat_integrity_script" validate "$fsf" || exit $?
+  Rscript -e 'source(system.file("bin/feat_integrity.R", package="fmri.pipeline", mustWork=TRUE))' validate "$fsf" || exit $?
 }

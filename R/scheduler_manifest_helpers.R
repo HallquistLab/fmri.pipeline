@@ -30,6 +30,7 @@ scheduler_output_directives <- function(scheduler, log_directory, job_name = NUL
   scheduler <- tolower(scheduler %||% "local")
   if (scheduler %in% c("slurm", "sbatch")) {
     log_file <- scheduler_log_file(log_directory, scheduler = "slurm", job_name = job_name, job_id = "%j", extra = extra)
+    if (grepl("[[:space:]]", log_file)) log_file <- shQuote(log_file, type = "sh")
     return(c(
       paste0("#SBATCH --output=", log_file),
       paste0("#SBATCH --error=", log_file)
@@ -38,6 +39,7 @@ scheduler_output_directives <- function(scheduler, log_directory, job_name = NUL
 
   if (scheduler %in% c("torque", "qsub", "pbs")) {
     log_file <- scheduler_log_file(log_directory, scheduler = "pbs", job_name = job_name, job_id = "pending", extra = extra)
+    if (grepl("[[:space:]]", log_file)) log_file <- shQuote(log_file, type = "sh")
     return(c(
       paste("#PBS -o", log_file),
       "#PBS -j oe"

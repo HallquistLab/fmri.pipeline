@@ -6703,7 +6703,7 @@ set logout ${FD}/logs/feat3b_flame
 
 #
 if { $njobs != "" && [ info exists localfeat ] && [ file executable "${localfeat}/flame_runner" ] } {
-    fsl:exec "${localfeat}/flame_runner ./.flame ${njobs}"
+    fsl:exec "flame_runner ./.flame ${njobs}"
 } else {
     fsl:exec "sh ./.flame"
 }

@@ -561,7 +561,7 @@ generate_spm_mat <- function(bdm, ts_files=NULL, output_dir="spm_out",
   spm_syntax <- list()
 
   if (is.null(spm_path)) { message("No spm_path provided. The scripts will assume that spm is already in the MATLAB path.") }
-  if (!is.null(spm_path) && !dir.exists(spm_path)) { stop("Provided spm_path does not exist: ", spm_path) }
+  checkmate::assert_string(spm_path, min.chars = 1L, null.ok = TRUE)
   
   if (!inherits(bdm, "bdm")) { stop("generate_spm_mat requires an object of class 'bdm' from build_design_matrix.") }
 
