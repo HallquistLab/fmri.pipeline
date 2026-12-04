@@ -7,7 +7,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/HallquistLab/fmri.pipeline/blob/0.5-1/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/HallquistLab/fmri.pipeline/blob/master/DESCRIPTION)
 
 Hallquist M (2026). *fmri.pipeline: Hierarchical fMRI GLMs with FSL,
 AFNI, and SPM*. R package version 0.5-1,

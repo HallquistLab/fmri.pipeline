@@ -206,7 +206,8 @@ Create a new R_batch_job object for execution on an HPC cluster
 
 - `batch_directory`:
 
-  The location of batch scripts to be generated
+  Directory for generated batch scripts. Defaults to the user's home
+  directory.
 
 - `parent_jobs`:
 

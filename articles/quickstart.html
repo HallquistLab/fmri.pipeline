@@ -56,7 +56,7 @@ Hannah Evans, Michael Hallquist</h4>
             
             <h4 data-toc-skip class="date">11 May 2026</h4>
       
-      <small class="dont-index">Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/0.5-1/vignettes/quickstart.Rmd" class="external-link"><code>vignettes/quickstart.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/master/vignettes/quickstart.Rmd" class="external-link"><code>vignettes/quickstart.Rmd</code></a></small>
       <div class="d-none name"><code>quickstart.Rmd</code></div>
     </div>
 
@@ -616,6 +616,19 @@ list if you use a different executable. For local installations, use
 shell commands such as <code>export PATH=/path/to/bin:$PATH</code> or
 source a setup script. Leave fields empty when the required tools are
 already available in the job shell.</p>
+<p>FEAT runs its child processes inside the allocation made by the
+pipeline. It checks the effective method with
+<code>fsl_sub --show_config</code> and selects
+<code>method: shell</code> for the model if needed. If a personal
+configuration overrides that setting, the worker stops before touching
+existing results. Set <code>method: shell</code> in that configuration
+to run FEAT.</p>
+<p>For containerized jobs, mount the analysis, input data, and batch
+directories at the paths recorded in the analysis. The R worker resolves
+package scripts in its own library. FEAT stages its shell and Tcl
+helpers beside the batch scripts, and SPM stages its MATLAB validation
+helper in the model directory. Set <code>spm_path</code> to the SPM
+installation path visible to the configured MATLAB launcher.</p>
 <p>For saved analyses that still contain the former Longleaf commands,
 use the menu to edit them or replace
 <code>gpa$parallel$compute_environment</code> with your own command
