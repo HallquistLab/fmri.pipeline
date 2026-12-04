@@ -416,6 +416,8 @@ You can also ask `setup_glm_pipeline()` to prompt immediately by using `l1_model
 
 ## YAML Model Specification
 
+For a field-by-field reference and examples of custom contrast weights, see the [YAML model specification reference](yaml-model-specification.html).
+
 The same YAML file can contain L1, L2, and L3 model definitions:
 
 ```{r, eval=FALSE}

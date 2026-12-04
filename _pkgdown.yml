@@ -11,6 +11,7 @@ articles:
 - title: Designing and running analyses
   contents:
   - design
+  - yaml-model-specification
   - interactive-model-builder
   - longitudinal
   - diagnosis
