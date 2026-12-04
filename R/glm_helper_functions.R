@@ -157,7 +157,10 @@ worker_r_script <- function(relative_path, native = FALSE) {
 # Workers collect model exit codes themselves after their setup has succeeded.
 worker_setup_commands <- function(commands) {
   if (!length(commands)) return(character())
-  c("set -e", commands, "set +e")
+  # Bash 3 can ignore errexit for a failed subshell. Check the status of
+  # each configured command before continuing in the same shell.
+  checked <- lapply(commands, function(cmd) c(cmd, "case $? in 0) ;; *) exit $? ;; esac"))
+  c("set -e", unlist(checked, use.names = FALSE), "set +e")
 }
 
 gpa_uses_3dlmer <- function(gpa, l3_model_names = NULL) {

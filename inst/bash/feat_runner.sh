@@ -9,7 +9,7 @@ feat_runner() {
   started=0; interrupted=0; feat_pid=
   start_time=$(date "+%Y-%m-%d %H:%M:%S")
   finish_feat() {
-    exit_code=$?
+    exit_code=$1
     trap - EXIT
     if [ "$started" = 1 ]; then
       mkdir -p "$odir" || exit_code=1
@@ -41,7 +41,7 @@ feat_runner() {
     if [ -n "$feat_pid" ]; then kill -TERM "$feat_pid" 2>/dev/null; wait "$feat_pid"; fi
     exit 143
   }
-  trap finish_feat EXIT
+  trap 'finish_feat $?' EXIT
   trap interrupt_feat TERM INT HUP
   # A scheduler owns this outer job. FEAT must finish its fsl_sub children
   # before validation or lock release. Preserve other effective site settings.
@@ -77,4 +77,7 @@ feat_runner() {
   [ "$exit_code" -eq 0 ] || exit "$exit_code"
   if [ "$feat_level" = 1 ]; then bash "$feat_reg_script" "$odir" || exit $?; fi
   Rscript -e 'source(system.file("bin/feat_integrity.R", package="fmri.pipeline", mustWork=TRUE))' validate "$fsf" || exit $?
+  # Older Bash can return from a successful background function without
+  # running its EXIT trap. Publish the receipt and release the lock here.
+  finish_feat 0
 }
