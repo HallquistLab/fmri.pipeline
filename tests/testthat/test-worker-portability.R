@@ -3,13 +3,16 @@ test_that("R batch jobs and scheduler submission accept a project directory with
   root <- file.path(withr::local_tempdir(), "test project")
   dir.create(root)
   withr::local_dir(root)
+  # R CMD check sets a test startup script relative to its own working directory.
+  withr::local_envvar(c(R_TESTS = ""))
   job <- R_batch_job$new(batch_directory = root, scheduler = "local",
     r_code = "writeLines('ran', 'result')", print_session_info = FALSE)
   job$generate()
   script <- list.files(root, pattern = "\\.sh$", full.names = TRUE)
-  expect_equal(system2("bash", shQuote(script)), 0L)
-  expect_identical(readLines("result"), "ran")
+  status <- system2("bash", shQuote(script))
   expect_true(file.exists("batch_run.Rout"))
+  expect_equal(status, 0L, info = paste(readLines("batch_run.Rout"), collapse = "\n"))
+  expect_identical(readLines("result"), "ran")
 
   for (cli in c("sbatch", "qsub")) {
     path <- file.path(root, cli)
