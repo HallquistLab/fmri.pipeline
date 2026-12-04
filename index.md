@@ -336,6 +336,10 @@ selection.
 
 ## YAML model specifications
 
+For the accepted keys, defaults, and examples of named custom contrasts
+at each model level, see the [YAML model specification
+reference](https://hallquistlab.github.io/fmri.pipeline/articles/yaml-model-specification.html).
+
 The model builders read the model sections of the YAML file. Set the
 analysis-wide `glm_software` and `level_backends` in R as shown above.
 The `analysis` block below records those choices alongside the

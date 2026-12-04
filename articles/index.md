@@ -13,6 +13,8 @@
 
 - [fmri.pipeline overview and
   design](https://hallquistlab.github.io/fmri.pipeline/articles/design.md):
+- [YAML model specification
+  reference](https://hallquistlab.github.io/fmri.pipeline/articles/yaml-model-specification.md):
 - [Interactive model builder in
   fmri.pipeline](https://hallquistlab.github.io/fmri.pipeline/articles/interactive-model-builder.md):
 - [Considerations for Longitudinal fMRI Analysis in

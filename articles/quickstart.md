@@ -504,6 +504,10 @@ to prompt immediately by using `l1_models = "prompt"`,
 
 ### YAML Model Specification
 
+For a field-by-field reference and examples of custom contrast weights,
+see the [YAML model specification
+reference](https://hallquistlab.github.io/fmri.pipeline/articles/yaml-model-specification.md).
+
 The same YAML file can contain L1, L2, and L3 model definitions:
 
 ``` r
