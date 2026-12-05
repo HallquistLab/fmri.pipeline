@@ -83,6 +83,22 @@ get_nifti_dim <- function(infile) {
     .Call(`_fmri_pipeline_get_nifti_dim`, infile)
 }
 
+l1_ar_noise_profile_cpp <- function(y_obs, mean_design, obs_times, rho_grid, batch_size = 2048L, rank_tol = 1e-8) {
+    .Call(`_fmri_pipeline_l1_ar_noise_profile_cpp`, y_obs, mean_design, obs_times, rho_grid, batch_size, rank_tol)
+}
+
+l1_ar_whiten_apply_cpp <- function(target, obs_times, rho = 0.0, ar_phi = NULL, ar_acf = NULL, sig_u2 = 1.0, unit_marginal = TRUE) {
+    .Call(`_fmri_pipeline_l1_ar_whiten_apply_cpp`, target, obs_times, rho, ar_phi, ar_acf, sig_u2, unit_marginal)
+}
+
+l1_bms_single_cpp <- function(log_evidence) {
+    .Call(`_fmri_pipeline_l1_bms_single_cpp`, log_evidence)
+}
+
+l1_bms_voxelwise_cpp <- function(ev_cube) {
+    .Call(`_fmri_pipeline_l1_bms_voxelwise_cpp`, ev_cube)
+}
+
 #' Fast conversion of a 2D numeric matrix to a 3-column data.frame
 #'
 #' @name mat2df
