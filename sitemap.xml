@@ -9,6 +9,7 @@
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/index.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/interactive-model-builder.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/longitudinal.html</loc></url>
+<url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/quickstart.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/whole-brain.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/articles/yaml-model-specification.html</loc></url>
@@ -57,6 +58,7 @@
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/collinearity_diagnostics.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/combine_feat_l3_to_afni.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/combine_spm_l3_to_afni.html</loc></url>
+<url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/compose_l2_model_data.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/compute_spike_regressors.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/concat_design_runs.html</loc></url>
@@ -131,6 +133,7 @@
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/index.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/insert_df_sqlite.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/insert_tracked_job.html</loc></url>
+<url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/lookup_dim.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.html</loc></url>
 <url><loc>https://hallquistlab.github.io/fmri.pipeline/reference/lookup_nifti_inputs.html</loc></url>

@@ -1,5 +1,42 @@
 # Changelog
 
+## fmri.pipeline 0.5-2
+
+### Level-1 task model comparison and Bayesian model selection
+
+- Add
+  [`compare_l1_models()`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  to compare named pipeline-convolved level-1 task designs across runs
+  and participants using leave-one-run-out predictive scoring and
+  random-effects Bayesian model selection (RFX-BMS), independent of
+  native GLM estimation. See the new [model selection
+  vignette](https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.html).
+- Support four Bayesian prior and evidence formulations via `evidence`:
+  fixed-g unit-information prior (`"uip"`, default), Zellner-Siow Cauchy
+  mixture (`"zs"`), Liang et al. (2008) hyper-g/n (`"hyper_gn"`), and
+  MACS cross-validated log model evidence (`"cvlme"` / `cvBMS`).
+- Adapt MEDuSA’s fast two-pass pooled REML `AR(1) x AR(q)` temporal
+  autocorrelation estimator and exact gapped-clock Cholesky whitening in
+  C++ (`rho = "estimate"` default, `"ar1"`, or scalar).
+- Add
+  [`l1_model_bms()`](https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.md)
+  (with
+  [`print.l1_model_bms()`](https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.md))
+  and compiled C++ voxelwise RFX-BMS (monotone SQUAREM variational
+  Bayes + Gauss-Kronrod exceedance quadrature) for `bms = "roi_mean"`
+  and whole-brain `bms = "voxelwise"`.
+- Handle real-world multi-run data with configurable
+  dropout/constant-voxel policies (`constant_voxels = "drop"`,
+  `"intersect"`, or `"error"` with `$coverage` and `$mask_audit`), safe
+  multiplicative run scaling (`scale_runs = "auto"`, `"none"`,
+  `"grand_mean"`, `"psc"`), Empirical-Bayes GLS cross-run precision
+  weighting (`run_variance = "auto"`, `"weighted"`, `"equal"`),
+  participant-level parallelism (`ncores`), multi-backend selection
+  (`backend`, `allow_bdm_refit`), automatic alignment of runs dropped
+  during L1 setup, and [`print()`](https://rdrr.io/r/base/print.html),
+  [`summary()`](https://rdrr.io/r/base/summary.html), and
+  [`plot()`](https://rdrr.io/r/graphics/plot.default.html) S3 methods.
+
 ## fmri.pipeline 0.5-1
 
 - GLM jobs use the site’s software setup from

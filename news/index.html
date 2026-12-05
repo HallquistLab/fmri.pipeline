@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -33,6 +33,17 @@
       <small>Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.5-2" id="fmripipeline-05-2">fmri.pipeline 0.5-2<a class="anchor" aria-label="anchor" href="#fmripipeline-05-2"></a></h2>
+<div class="section level3">
+<h3 id="level-task-model-comparison-and-bayesian-model-selection-0-5-2">Level-1 task model comparison and Bayesian model selection<a class="anchor" aria-label="anchor" href="#level-task-model-comparison-and-bayesian-model-selection-0-5-2"></a></h3>
+<ul><li>Add <code><a href="../reference/compare_l1_models.html">compare_l1_models()</a></code> to compare named pipeline-convolved level-1 task designs across runs and participants using leave-one-run-out predictive scoring and random-effects Bayesian model selection (RFX-BMS), independent of native GLM estimation. See the new <a href="https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.html">model selection vignette</a>.</li>
+<li>Support four Bayesian prior and evidence formulations via <code>evidence</code>: fixed-g unit-information prior (<code>"uip"</code>, default), Zellner-Siow Cauchy mixture (<code>"zs"</code>), Liang et al. (2008) hyper-g/n (<code>"hyper_gn"</code>), and MACS cross-validated log model evidence (<code>"cvlme"</code> / <code>cvBMS</code>).</li>
+<li>Adapt MEDuSA’s fast two-pass pooled REML <code>AR(1) x AR(q)</code> temporal autocorrelation estimator and exact gapped-clock Cholesky whitening in C++ (<code>rho = "estimate"</code> default, <code>"ar1"</code>, or scalar).</li>
+<li>Add <code><a href="../reference/l1_model_bms.html">l1_model_bms()</a></code> (with <code><a href="../reference/l1_model_bms.html">print.l1_model_bms()</a></code>) and compiled C++ voxelwise RFX-BMS (monotone SQUAREM variational Bayes + Gauss-Kronrod exceedance quadrature) for <code>bms = "roi_mean"</code> and whole-brain <code>bms = "voxelwise"</code>.</li>
+<li>Handle real-world multi-run data with configurable dropout/constant-voxel policies (<code>constant_voxels = "drop"</code>, <code>"intersect"</code>, or <code>"error"</code> with <code>$coverage</code> and <code>$mask_audit</code>), safe multiplicative run scaling (<code>scale_runs = "auto"</code>, <code>"none"</code>, <code>"grand_mean"</code>, <code>"psc"</code>), Empirical-Bayes GLS cross-run precision weighting (<code>run_variance = "auto"</code>, <code>"weighted"</code>, <code>"equal"</code>), participant-level parallelism (<code>ncores</code>), multi-backend selection (<code>backend</code>, <code>allow_bdm_refit</code>), automatic alignment of runs dropped during L1 setup, and <code><a href="https://rdrr.io/r/base/print.html" class="external-link">print()</a></code>, <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code>, and <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> S3 methods.</li>
+</ul></div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.5-1" id="fmripipeline-05-1">fmri.pipeline 0.5-1<a class="anchor" aria-label="anchor" href="#fmripipeline-05-1"></a></h2>
 <ul><li>GLM jobs use the site’s software setup from <code>parallel$compute_environment</code>. Leave entries empty when R and the selected engines are already available on the compute nodes. FEAT, SPM, and <code>3dLMEr</code> workers stop if setup fails. FEAT also releases the failed job’s reservations so it can be retried.</li>

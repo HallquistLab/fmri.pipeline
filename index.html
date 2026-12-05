@@ -21,7 +21,7 @@
 
     <a class="navbar-brand me-2" href="index.html">fmri.pipeline</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.5-2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -51,7 +51,7 @@
 </h1></div>
 <p><code>fmri.pipeline</code> is an R package for specifying, running, and tracking task fMRI general linear models with FSL, AFNI, and SPM. Use the same trial, run, and participant tables to generate suite-specific designs and contrasts, then run them locally or on a cluster.</p>
 <p>The package is built around a single analysis object, usually called <code>gpa</code>, that stores the input tables, model specifications, output locations, backend choices, scheduler settings, and job-tracking state for one analysis.</p>
-<p>Current package version: <code>0.5-1</code>.</p>
+<p>Current package version: <code>0.5-2</code>.</p>
 <div class="section level2">
 <h2 id="why-this-package-exists">Why this package exists<a class="anchor" aria-label="anchor" href="#why-this-package-exists"></a>
 </h2>
@@ -400,6 +400,7 @@
 <li><a href="https://hallquistlab.github.io/fmri.pipeline/articles/diagnosis.html">Pipeline diagnosis</a></li>
 <li><a href="https://hallquistlab.github.io/fmri.pipeline/articles/fwe.html">Familywise error correction</a></li>
 <li><a href="https://hallquistlab.github.io/fmri.pipeline/articles/beta-extraction.html">Beta extraction from masks and atlases</a></li>
+<li><a href="https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.html">Comparing level-1 task models</a></li>
 <li><a href="https://hallquistlab.github.io/fmri.pipeline/reference/index.html">Reference index</a></li>
 </ul>
 <p>MEDuSA deconvolution, event-locked alignment, and multilevel trajectory modeling (<code>mixed_by</code>, <code>jlmer</code>, <code>meta_mixed_by</code>) now live in the standalone <a href="https://github.com/HallquistLab/medusa" class="external-link"><code>medusa</code></a> package. Legacy pre-0.4-1 MEDuSA entry points in <code>fmri.pipeline</code> emit deprecation warnings and forward to <code>medusa</code> when installed.</p>

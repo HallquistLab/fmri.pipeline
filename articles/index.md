@@ -28,3 +28,5 @@
   fmri.pipeline](https://hallquistlab.github.io/fmri.pipeline/articles/fwe.md):
 - [Extracting contrast estimates from masks and
   atlases](https://hallquistlab.github.io/fmri.pipeline/articles/beta-extraction.md):
+- [Comparing level-1 task
+  models](https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.md):

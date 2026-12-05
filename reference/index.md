@@ -59,6 +59,12 @@
   according to user-specified combinations
 - [`combine_spm_l3_to_afni()`](https://hallquistlab.github.io/fmri.pipeline/reference/combine_spm_l3_to_afni.md)
   : Combine SPM L3 outputs into AFNI BRIK+HEAD files for visualization
+- [`compare_l1_models()`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`plot(`*`<l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`print(`*`<l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`summary(`*`<l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`print(`*`<summary.l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  : Compare first-level task designs within and across participants
 - [`concat_design_runs()`](https://hallquistlab.github.io/fmri.pipeline/reference/concat_design_runs.md)
   : Concatenate design matrices for each run to form a single design
   with unique baselines per run (ala AFNI)
@@ -149,6 +155,9 @@
 - [`insert_df_sqlite()`](https://hallquistlab.github.io/fmri.pipeline/reference/insert_df_sqlite.md)
   : helper function to insert a keyed data.frame into the sqlite storage
   database
+- [`l1_model_bms()`](https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.md)
+  [`print(`*`<l1_model_bms>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.md)
+  : Estimate population model frequencies from participant log evidences
 - [`lookup_feat_outputs()`](https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.md)
   [`as.data.frame(`*`<feat_output_lookup>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.md)
   [`print(`*`<feat_output_lookup>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.md)

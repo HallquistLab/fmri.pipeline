@@ -10,7 +10,7 @@ The package is built around a single analysis object, usually called
 locations, backend choices, scheduler settings, and job-tracking state
 for one analysis.
 
-Current package version: `0.5-1`.
+Current package version: `0.5-2`.
 
 ## Why this package exists
 
@@ -536,6 +536,8 @@ The pkgdown site is the primary documentation entry point:
   correction](https://hallquistlab.github.io/fmri.pipeline/articles/fwe.html)
 - [Beta extraction from masks and
   atlases](https://hallquistlab.github.io/fmri.pipeline/articles/beta-extraction.html)
+- [Comparing level-1 task
+  models](https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.html)
 - [Reference
   index](https://hallquistlab.github.io/fmri.pipeline/reference/index.html)
 
@@ -623,6 +625,12 @@ Issues and feature requests are tracked at
   according to user-specified combinations
 - [`combine_spm_l3_to_afni()`](https://hallquistlab.github.io/fmri.pipeline/reference/combine_spm_l3_to_afni.md)
   : Combine SPM L3 outputs into AFNI BRIK+HEAD files for visualization
+- [`compare_l1_models()`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`plot(`*`<l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`print(`*`<l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`summary(`*`<l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  [`print(`*`<summary.l1_model_comparison>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/compare_l1_models.md)
+  : Compare first-level task designs within and across participants
 - [`concat_design_runs()`](https://hallquistlab.github.io/fmri.pipeline/reference/concat_design_runs.md)
   : Concatenate design matrices for each run to form a single design
   with unique baselines per run (ala AFNI)
@@ -713,6 +721,9 @@ Issues and feature requests are tracked at
 - [`insert_df_sqlite()`](https://hallquistlab.github.io/fmri.pipeline/reference/insert_df_sqlite.md)
   : helper function to insert a keyed data.frame into the sqlite storage
   database
+- [`l1_model_bms()`](https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.md)
+  [`print(`*`<l1_model_bms>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/l1_model_bms.md)
+  : Estimate population model frequencies from participant log evidences
 - [`lookup_feat_outputs()`](https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.md)
   [`as.data.frame(`*`<feat_output_lookup>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.md)
   [`print(`*`<feat_output_lookup>`*`)`](https://hallquistlab.github.io/fmri.pipeline/reference/lookup_feat_outputs.md)
@@ -859,3 +870,5 @@ Issues and feature requests are tracked at
   fmri.pipeline](https://hallquistlab.github.io/fmri.pipeline/articles/fwe.md):
 - [Extracting contrast estimates from masks and
   atlases](https://hallquistlab.github.io/fmri.pipeline/articles/beta-extraction.md):
+- [Comparing level-1 task
+  models](https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.md):
