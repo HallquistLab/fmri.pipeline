@@ -77,6 +77,61 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// l1_ar_noise_profile_cpp
+arma::mat l1_ar_noise_profile_cpp(const arma::mat& y_obs, const arma::mat& mean_design, const Rcpp::IntegerVector& obs_times, const arma::vec& rho_grid, int batch_size, double rank_tol);
+RcppExport SEXP _fmri_pipeline_l1_ar_noise_profile_cpp(SEXP y_obsSEXP, SEXP mean_designSEXP, SEXP obs_timesSEXP, SEXP rho_gridSEXP, SEXP batch_sizeSEXP, SEXP rank_tolSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type y_obs(y_obsSEXP);
+    Rcpp::traits::input_parameter< const arma::mat& >::type mean_design(mean_designSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type obs_times(obs_timesSEXP);
+    Rcpp::traits::input_parameter< const arma::vec& >::type rho_grid(rho_gridSEXP);
+    Rcpp::traits::input_parameter< int >::type batch_size(batch_sizeSEXP);
+    Rcpp::traits::input_parameter< double >::type rank_tol(rank_tolSEXP);
+    rcpp_result_gen = Rcpp::wrap(l1_ar_noise_profile_cpp(y_obs, mean_design, obs_times, rho_grid, batch_size, rank_tol));
+    return rcpp_result_gen;
+END_RCPP
+}
+// l1_ar_whiten_apply_cpp
+SEXP l1_ar_whiten_apply_cpp(SEXP target, const Rcpp::IntegerVector& obs_times, double rho, Rcpp::Nullable<Rcpp::NumericVector> ar_phi, Rcpp::Nullable<Rcpp::NumericVector> ar_acf, double sig_u2, bool unit_marginal);
+RcppExport SEXP _fmri_pipeline_l1_ar_whiten_apply_cpp(SEXP targetSEXP, SEXP obs_timesSEXP, SEXP rhoSEXP, SEXP ar_phiSEXP, SEXP ar_acfSEXP, SEXP sig_u2SEXP, SEXP unit_marginalSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type target(targetSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::IntegerVector& >::type obs_times(obs_timesSEXP);
+    Rcpp::traits::input_parameter< double >::type rho(rhoSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type ar_phi(ar_phiSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::NumericVector> >::type ar_acf(ar_acfSEXP);
+    Rcpp::traits::input_parameter< double >::type sig_u2(sig_u2SEXP);
+    Rcpp::traits::input_parameter< bool >::type unit_marginal(unit_marginalSEXP);
+    rcpp_result_gen = Rcpp::wrap(l1_ar_whiten_apply_cpp(target, obs_times, rho, ar_phi, ar_acf, sig_u2, unit_marginal));
+    return rcpp_result_gen;
+END_RCPP
+}
+// l1_bms_single_cpp
+Rcpp::List l1_bms_single_cpp(const arma::mat& log_evidence);
+RcppExport SEXP _fmri_pipeline_l1_bms_single_cpp(SEXP log_evidenceSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::mat& >::type log_evidence(log_evidenceSEXP);
+    rcpp_result_gen = Rcpp::wrap(l1_bms_single_cpp(log_evidence));
+    return rcpp_result_gen;
+END_RCPP
+}
+// l1_bms_voxelwise_cpp
+Rcpp::List l1_bms_voxelwise_cpp(const arma::cube& ev_cube);
+RcppExport SEXP _fmri_pipeline_l1_bms_voxelwise_cpp(SEXP ev_cubeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const arma::cube& >::type ev_cube(ev_cubeSEXP);
+    rcpp_result_gen = Rcpp::wrap(l1_bms_voxelwise_cpp(ev_cube));
+    return rcpp_result_gen;
+END_RCPP
+}
 // mat2df
 DataFrame mat2df(NumericMatrix mat, bool na_zeros, CharacterVector varnames, std::string value_name);
 RcppExport SEXP _fmri_pipeline_mat2df(SEXP matSEXP, SEXP na_zerosSEXP, SEXP varnamesSEXP, SEXP value_nameSEXP) {
@@ -111,6 +166,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_fmri_pipeline_do_convolve", (DL_FUNC) &_fmri_pipeline_do_convolve, 4},
     {"_fmri_pipeline_gammapdf", (DL_FUNC) &_fmri_pipeline_gammapdf, 3},
     {"_fmri_pipeline_get_nifti_dim", (DL_FUNC) &_fmri_pipeline_get_nifti_dim, 1},
+    {"_fmri_pipeline_l1_ar_noise_profile_cpp", (DL_FUNC) &_fmri_pipeline_l1_ar_noise_profile_cpp, 6},
+    {"_fmri_pipeline_l1_ar_whiten_apply_cpp", (DL_FUNC) &_fmri_pipeline_l1_ar_whiten_apply_cpp, 7},
+    {"_fmri_pipeline_l1_bms_single_cpp", (DL_FUNC) &_fmri_pipeline_l1_bms_single_cpp, 1},
+    {"_fmri_pipeline_l1_bms_voxelwise_cpp", (DL_FUNC) &_fmri_pipeline_l1_bms_voxelwise_cpp, 1},
     {"_fmri_pipeline_mat2df", (DL_FUNC) &_fmri_pipeline_mat2df, 4},
     {"_fmri_pipeline_subset_nifti_volumes", (DL_FUNC) &_fmri_pipeline_subset_nifti_volumes, 4},
     {NULL, NULL, 0}

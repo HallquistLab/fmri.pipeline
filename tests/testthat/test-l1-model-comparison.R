@@ -181,3 +181,409 @@ test_that("whitening respects censor gaps and partials out nuisance from BOLD an
   expect_equal(as.numeric(stat$xy), as.numeric(crossprod(x, residual_precision %*% y)), tolerance = 1e-10)
   expect_equal(stat$yy, as.numeric(crossprod(y, residual_precision %*% y)), tolerance = 1e-10)
 })
+
+test_that("l1_model_bms converges reliably with large N and weak evidence", {
+  set.seed(123)
+  lme <- matrix(rnorm(2000L * 3L, sd = 0.01), nrow = 2000L, ncol = 3L)
+  colnames(lme) <- c("m1", "m2", "m3")
+  fit <- l1_model_bms(lme)
+  expect_equal(sum(fit$models$frequency), 1, tolerance = 1e-10)
+  expect_equal(sum(fit$models$exceedance), 1, tolerance = 1e-8)
+  expect_gt(fit$bor, 0.99)
+})
+
+test_that("parcel sorting, scale-invariant predictive R2, run_nifti_present, and factor exclusions work", {
+  root <- withr::local_tempdir()
+  f <- comparison_fixture(root, subjects = c("A", "B"), sessions = 1L)
+
+  # Unsorted parcel IDs: parcel 5 appears before parcel 2 in voxel order.
+  header <- RNifti::niftiHeader(f$mask)
+  unsorted_mask <- file.path(root, "unsorted_atlas.nii")
+  RNifti::writeNifti(RNifti::asNifti(array(c(5L, 5L, 2L, 0L), c(2, 2, 1)), reference = header), unsorted_mask)
+
+  # Add a missing-NIfTI run row and a factor-typed excluded participant in subject_data.
+  f$gpa$run_data$run_nifti_present <- TRUE
+  missing_row <- f$gpa$run_data[1L, , drop = FALSE]
+  missing_row$run_number <- 99L
+  missing_row$run_nifti <- file.path(root, "does_not_exist.nii")
+  missing_row$run_nifti_present <- FALSE
+  f$gpa$run_data <- rbind(f$gpa$run_data, missing_row)
+  f$gpa$subject_data <- rbind(
+    data.frame(id = factor(c("A", "B", "C")), session = 1L, exclude_subject = c(FALSE, FALSE, TRUE))
+  )
+
+  expect_warning(
+    m1 <- compare_l1_models(f$gpa, c("base", "signal"), unsorted_mask,
+                            weighting = "parcel", bms = "roi_mean", bootstrap = 0L),
+    "exclusion"
+  )
+  expect_equal(names(m1$bms), c("2", "5"))
+  expect_equal(m1$exclusions$id, "C")
+  expect_equal(row.names(m1$group), c("1", "2"))
+
+  # Scale voxel 3 (parcel 2) by 100x; parcel-weighted predictive_r2 must remain invariant.
+  for (img_path in unique(f$gpa$run_data$run_nifti[f$gpa$run_data$run_nifti_present])) {
+    img <- RNifti::readNifti(img_path)
+    img[1, 2, 1, ] <- img[1, 2, 1, ] * 100
+    RNifti::writeNifti(img, img_path)
+  }
+  expect_warning(
+    m2 <- compare_l1_models(f$gpa, c("base", "signal"), unsorted_mask,
+                            weighting = "parcel", bms = "none", bootstrap = 0L),
+    "exclusion"
+  )
+  expect_equal(m2$group$predictive_r2, m1$group$predictive_r2, tolerance = 1e-10)
+  expect_equal(m2$group$delta, m1$group$delta, tolerance = 1e-10)
+})
+
+test_that("nested diagnostics distinguish genuine reparameterized nesting from near-nested designs", {
+  root <- withr::local_tempdir()
+  f <- comparison_fixture(root, subjects = "A", sessions = 1L)
+  # Add a genuinely nested reparameterized model (cue + rpe, cue - rpe) and a
+  # non-nested model whose first column is slightly perturbed from cue.
+  f$gpa$l1_models$models$reparam <- list(regressors = c("sum_cr", "diff_cr"))
+  f$gpa$l1_models$models$perturbed <- list(regressors = c("cue_near", "rpe"))
+  base_dir <- get_output_directory(gpa = f$gpa, glm_software = "afni", id = "A", session = 1L, l1_model = "signal")
+  env <- new.env()
+  load(file.path(base_dir, "signal_bdm_setup.RData"), envir = env)
+  for (rk in names(env$d_obj$design_convolved)) {
+    dc <- env$d_obj$design_convolved[[rk]]
+    dc$sum_cr <- dc$cue + dc$rpe
+    dc$diff_cr <- dc$cue - dc$rpe
+    dc$cue_near <- dc$cue + 1e-3 * dc$junk
+    env$d_obj$design_convolved[[rk]] <- dc
+  }
+  for (nm in c("reparam", "perturbed")) {
+    d <- get_output_directory(gpa = f$gpa, glm_software = "afni", id = "A", session = 1L, l1_model = nm)
+    dir.create(d, recursive = TRUE)
+    save(list = "d_obj", envir = env, file = file.path(d, paste0(nm, "_bdm_setup.RData")))
+  }
+  m <- compare_l1_models(f$gpa, c("base", "signal", "reparam", "perturbed"), f$mask,
+                         nested = TRUE, bootstrap = 0L)
+  expect_true(all(c("signal", "reparam") %in% names(m$nested$A[["1"]])))
+  expect_false("perturbed" %in% names(m$nested$A[["1"]]))
+  expect_equal(m$nested$A[["1"]]$reparam$delta_r2[1:3],
+               m$nested$A[["1"]]$signal$delta_r2[1:3], tolerance = 1e-10)
+})
+
+test_that("MEDuSA REML noise estimation recovers AR(1), fast-TR AR(p) cascade, and heterogeneous strata", {
+  set.seed(2026)
+  sim_ar <- function(n_t, n_v, phi) {
+    out <- matrix(0, n_t, n_v)
+    for (j in seq_len(n_v)) out[, j] <- as.numeric(stats::arima.sim(list(ar = phi), n = n_t))
+    out
+  }
+
+  # Exact gapped-clock AR(3) whitening matches explicit subset Toeplitz Cholesky.
+  t_gap <- c(1L, 2L, 3L, 5L, 6L, 10L, 11L, 12L, 13L, 14L, 17L, 18L)
+  ar_true <- c(0.65, 0.20, -0.30)
+  ci <- l1_ar_cascade_info(ar_true, max_lag = max(t_gap))
+  v_mat <- matrix(ci$acf[abs(outer(t_gap, t_gap, "-")) + 1L], length(t_gap), length(t_gap))
+  x_mat <- matrix(rnorm(length(t_gap) * 3L), length(t_gap), 3L)
+  expect_equal(l1_ar_whiten(x_mat, t_gap, ar_true, unit_marginal = TRUE),
+               solve(t(chol(v_mat)), x_mat), tolerance = 1e-12)
+
+  # Fast-TR AR(3) cascade recovery with censor gaps and strong evoked task signal.
+  n_t <- 260L
+  times <- setdiff(seq_len(n_t), c(40L, 41L, 130L, 200L))
+  m <- length(times)
+  z <- cbind(1, stats::poly(times, 2))
+  task <- matrix(as.numeric(stats::filter(rnorm(n_t), rep(0.25, 4), sides = 1)), ncol = 1)
+  task[is.na(task)] <- 0
+  x_obs <- task[times, , drop = FALSE]
+  y_ar3 <- sim_ar(n_t, 24L, ci$phi)[times, , drop = FALSE] + as.numeric(4 * x_obs)
+  dinfo <- l1_ar_prepare_design(z, x_obs, times)
+
+  est_ar3 <- l1_ar_estimate_run(function(idx) y_ar3[, idx, drop = FALSE], 24L, rep(1L, 24L),
+                                dinfo, times, tr = 0.65, cascade = TRUE)
+  expect_equal(length(est_ar3$strata), 1L)
+  expect_equal(est_ar3$strata[[1L]]$rho, 0.65, tolerance = 0.12)
+  est_phi <- l1_ar_cascade_info(est_ar3$strata[[1L]]$ar_vec)$phi
+  expect_true(length(est_phi) >= 2L)
+  expect_equal(est_phi[1:2], ci$phi[1:2], tolerance = 0.15)
+
+  # Pure AR(1) collapses psi to 0 and recovers rho accurately.
+  y_ar1 <- sim_ar(n_t, 24L, 0.60)[times, , drop = FALSE] + as.numeric(4 * x_obs)
+  est_ar1 <- l1_ar_estimate_run(function(idx) y_ar1[, idx, drop = FALSE], 24L, rep(1L, 24L),
+                                dinfo, times, tr = 2.0, cascade = TRUE)
+  expect_equal(est_ar1$strata[[1L]]$rho, 0.60, tolerance = 0.08)
+  expect_equal(est_ar1$strata[[1L]]$psi, rep(0, 4L))
+
+  # Heterogeneous single-label mask splits into distinct low- and high-rho strata.
+  y_het <- cbind(sim_ar(n_t, 16L, 0.10)[times, ], sim_ar(n_t, 16L, 0.75)[times, ])
+  est_het <- l1_ar_estimate_run(function(idx) y_het[, idx, drop = FALSE], 32L, rep(1L, 32L),
+                                dinfo, times, tr = 2.0, cascade = FALSE)
+  rhos_het <- sort(vapply(est_het$strata, `[[`, numeric(1), "rho"))
+  expect_gte(length(rhos_het), 2L)
+  expect_lt(rhos_het[1L], 0.30)
+  expect_gt(rhos_het[length(rhos_het)], 0.60)
+})
+
+test_that("compare_l1_models estimates per-stratum and ROI-mean rho end to end", {
+  root <- withr::local_tempdir()
+  set.seed(303)
+  mask <- file.path(root, "atlas.nii")
+  write_volume <- function(values, file) {
+    header <- RNifti::niftiHeader(values)
+    header$qform_code <- 1L
+    header$pixdim[1:4] <- c(-1, 2, 2, 3)
+    RNifti::writeNifti(RNifti::asNifti(values, reference = header), file)
+  }
+  # 12 voxels: parcel 1 (low rho = 0.10), parcel 2 (high rho = 0.70), plus 4 background voxels.
+  write_volume(array(c(rep(1L, 6L), rep(2L, 6L), rep(0L, 4L)), c(4, 4, 1)), mask)
+  specs <- list(base = "cue", signal = c("cue", "rpe"))
+  runs <- c(1L, 2L)
+  run_data <- data.frame(id = "S1", session = 1L, run_number = runs, exclude_run = FALSE,
+                         stringsAsFactors = FALSE)
+  gpa <- structure(list(glm_software = "afni", output_directory = root, lgr_threshold = "warn",
+    subject_data = data.frame(id = "S1", session = 1L, stringsAsFactors = FALSE),
+    run_data = run_data,
+    l1_models = list(models = lapply(specs, function(x) list(regressors = x)))),
+    class = "glm_pipeline_arguments")
+  n <- 160L
+  design_convolved <- list()
+  images <- character(length(runs))
+  for (i in seq_along(runs)) {
+    image <- file.path(root, paste0("S1-1-", runs[i], ".nii"))
+    images[i] <- image
+    cue <- rnorm(n)
+    rpe <- rnorm(n)
+    y <- matrix(0, 16L, n)
+    for (v in 1:6) y[v, ] <- as.numeric(stats::arima.sim(list(ar = 0.10), n = n)) + cue + 1.5 * rpe
+    for (v in 7:12) y[v, ] <- as.numeric(stats::arima.sim(list(ar = 0.70), n = n)) + cue + 1.5 * rpe
+    write_volume(array(y, c(4, 4, 1, n)), image)
+    gpa$run_data$run_nifti[i] <- image
+    design_convolved[[paste0("run_number", runs[i])]] <- data.frame(cue = cue, rpe = rpe)
+  }
+  d_obj <- list(design_convolved = design_convolved, run_nifti = images, runs_to_output = runs,
+                run_volumes = rep(n, length(runs)), drop_volumes = 0L, tr = 2)
+  for (model in names(specs)) {
+    dir <- get_output_directory(gpa = gpa, glm_software = "afni", id = "S1", session = 1L, l1_model = model)
+    dir.create(dir, recursive = TRUE)
+    save(d_obj, file = file.path(dir, paste0(model, "_bdm_setup.RData")))
+  }
+
+  m_est <- compare_l1_models(gpa, c("base", "signal"), mask, rho = "estimate",
+                             bms = "roi_mean", nested = TRUE, bootstrap = 0L)
+  m_ar1 <- compare_l1_models(gpa, c("base", "signal"), mask, rho = "ar1",
+                             bms = "roi_mean", nested = TRUE, bootstrap = 0L)
+  expect_equal(m_est$group$model[1L], "signal")
+  expect_equal(m_ar1$group$model[1L], "signal")
+  noise_r1 <- m_est$audit$S1[["1"]]$runs[["1"]]$noise
+  expect_equal(nrow(noise_r1), 2L)
+  expect_lt(noise_r1$rho[noise_r1$parcel == 1], 0.30)
+  expect_gt(noise_r1$rho[noise_r1$parcel == 2], 0.50)
+  roi_r1 <- m_est$audit$S1[["1"]]$runs[["1"]]$roi_noise
+  expect_equal(roi_r1$parcel, c(1, 2))
+  expect_gt(roi_r1$rho[2L], roi_r1$rho[1L])
+  expect_true("signal" %in% names(m_est$nested$S1[["1"]]))
+})
+
+test_that("Zellner-Siow, hyper-g/n, and MACS cvLME match direct reference formulas", {
+  set.seed(41)
+  n1 <- 25L; n2 <- 30L; n3 <- 20L; p <- 2L
+  Xs <- list(matrix(rnorm(n1 * p), n1, p), matrix(rnorm(n2 * p), n2, p), matrix(rnorm(n3 * p), n3, p))
+  beta_true <- cbind(c(2.0, -1.5), c(0.0, 0.0))
+  ys <- lapply(Xs, function(X) X %*% beta_true + matrix(rnorm(nrow(X) * 2L, sd = 0.5), nrow(X), 2L))
+  runs <- Map(function(X, Y) list(xx = crossprod(X), xy = crossprod(X, Y),
+    yy = colSums(Y ^ 2), df = nrow(X), volumes = nrow(X)), Xs, ys)
+  names(runs) <- paste0("r", 1:3)
+  total <- Reduce(add_comparison_stats, runs)
+  training <- lapply(seq_along(runs), function(i) Reduce(add_comparison_stats, runs[-i]))
+
+  # 1. Exact MACS ME_GLM_NG + ME_GLM_NG_LME (Soch et al., 2016) verification
+  macs_ng <- function(Y, X, m0, L0, a0, b0) {
+    Ln <- crossprod(X) + L0
+    mn <- solve(Ln, crossprod(X, Y) + L0 %*% m0)
+    an <- a0 + nrow(X) / 2
+    bn <- b0 + 0.5 * (colSums(Y ^ 2) + colSums(m0 * (L0 %*% m0)) - colSums(mn * (Ln %*% mn)))
+    list(mn = mn, Ln = Ln, an = an, bn = bn)
+  }
+  macs_lme <- function(n, L0, a0, b0, Ln, an, bn) {
+    -n / 2 * log(2 * pi) +
+      0.5 * determinant(L0, logarithm = TRUE)$modulus[1L] -
+      0.5 * determinant(Ln, logarithm = TRUE)$modulus[1L] +
+      lgamma(an) - lgamma(a0) + a0 * log(b0) - an * log(bn)
+  }
+  X_all <- do.call(rbind, Xs); Y_all <- do.call(rbind, ys)
+  post_all <- macs_ng(Y_all, X_all, matrix(0, p, 2L), matrix(0, p, p), 0, c(0, 0))
+  oos_ref <- lapply(seq_along(Xs), function(s) {
+    Xf <- do.call(rbind, Xs[-s]); Yf <- do.call(rbind, ys[-s])
+    prior_s <- macs_ng(Yf, Xf, matrix(0, p, 2L), matrix(0, p, p), 0, c(0, 0))
+    macs_lme(nrow(Xs[[s]]), prior_s$Ln, prior_s$an, prior_s$bn,
+             post_all$Ln, post_all$an, post_all$bn)
+  })
+  cvlme_ref <- Reduce(`+`, oos_ref)
+
+  sc_cv <- comparison_model_scores(runs, training, seq_len(p), total, total$df, evidence = "cvlme")
+  for (s in seq_along(Xs)) {
+    expect_equal(as.numeric(sc_cv$folds[[s]]$score), as.numeric(oos_ref[[s]]), tolerance = 1e-11)
+  }
+  expect_equal(as.numeric(sc_cv$evidence), as.numeric(cvlme_ref), tolerance = 1e-11)
+
+  # 2. Direct stats::integrate verification for Zellner-Siow and hyper-g/n
+  df_all <- total$df
+  xx_all <- total$xx
+  direct_mix_lml <- function(ev_type, xx, xy_vec, yy_val, df_val) {
+    fn <- function(u) {
+      vapply(u, function(ui) {
+        g_val <- exp(ui)
+        pr <- xx_all / g_val
+        up <- chol(xx + pr)
+        w <- forwardsolve(t(up), xy_vec)
+        rss <- yy_val - sum(w ^ 2)
+        lml <- lgamma(df_val / 2) - df_val / 2 * log(pi * rss) +
+          sum(log(diag(chol(pr)))) - sum(log(diag(up)))
+        lp <- if (ev_type == "zs") {
+          0.5 * log(df_all / (2 * pi)) - 0.5 * ui - 0.5 * df_all * exp(-ui)
+        } else {
+          -log(2 * df_all) + ui - 1.5 * l1_log1p_exp(ui - log(df_all))
+        }
+        lml + lp
+      }, numeric(1))
+    }
+    us <- seq(-14, 24, by = 0.5)
+    m <- max(fn(us))
+    m + log(stats::integrate(function(u) exp(pmax(fn(u) - m, -700)), -30, 45, rel.tol = 1e-10)$value)
+  }
+
+  for (ev_type in c("zs", "hyper_gn")) {
+    sc_m <- comparison_model_scores(runs, training, seq_len(p), total, df_all, evidence = ev_type)
+    full_ref_1 <- direct_mix_lml(ev_type, total$xx, total$xy[, 1L], total$yy[1L], total$df)
+    tr1_ref_1 <- direct_mix_lml(ev_type, training[[1L]]$xx, training[[1L]]$xy[, 1L],
+                                training[[1L]]$yy[1L], training[[1L]]$df)
+    expect_equal(sc_m$evidence[1L], full_ref_1, tolerance = 1e-7)
+    expect_equal(sc_m$folds[[1L]]$score[1L], full_ref_1 - tr1_ref_1, tolerance = 1e-7)
+  }
+})
+
+test_that("compare_l1_models runs cleanly across uip, zs, hyper_gn, and cvlme modes", {
+  f <- comparison_fixture(withr::local_tempdir())
+  expect_error(compare_l1_models(f$gpa, c("base", "signal"), f$mask,
+                                 evidence = "zs", g = 10, rho = 0), "only when evidence")
+  for (ev in c("uip", "zs", "hyper_gn", "cvlme")) {
+    m <- compare_l1_models(f$gpa, c("base", "copy", "signal", "noise"), f$mask,
+                           evidence = ev, rho = 0, bms = "roi_mean", bootstrap = 0L)
+    expect_equal(m$settings$evidence, ev)
+    expect_equal(m$group$model[1L], "signal")
+    expect_equal(m$subject$delta[m$subject$model == "copy"], c(0, 0), tolerance = 1e-11)
+    expect_equal(as.numeric(m$bms[["1"]]$log_evidence[, "copy"]), c(0, 0), tolerance = 1e-11)
+    if (ev == "uip") {
+      expect_true(is.finite(m$audit$A[["1"]]$g))
+    } else {
+      expect_true(is.na(m$audit$A[["1"]]$g))
+    }
+  }
+})
+
+test_that("constant_voxels policies (drop, intersect, error) and coverage diagnostics work", {
+  root <- withr::local_tempdir()
+  f <- comparison_fixture(root, subjects = c("A", "B"), sessions = 1L)
+  # Zero out voxel 2 (in parcel 1, which has voxels 1 and 2) in Participant A's run 4 only.
+  img_a4 <- file.path(root, "A-1-4.nii")
+  arr <- RNifti::readNifti(img_a4)
+  arr[2, 1, 1, ] <- 0
+  RNifti::writeNifti(arr, img_a4)
+
+  # 1. "error" fails closed.
+  expect_error(
+    compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                      constant_voxels = "error", bootstrap = 0L),
+    "Constant response inside the comparison mask"
+  )
+
+  # 2. "drop" (default) drops voxel 2 for Participant A only, keeps Participant B intact,
+  #    recomputes ROI mean consistently across runs, and reports coverage & mask_audit.
+  expect_warning(
+    m_drop <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                                weighting = "parcel", bms = "roi_mean",
+                                nested = TRUE, bootstrap = 0L),
+    "mask_audit"
+  )
+  expect_equal(m_drop$settings$constant_voxels, "drop")
+  expect_equal(m_drop$group$model[1L], "signal")
+  expect_equal(as.numeric(m_drop$coverage)[1:3], c(1, 0.5, 1))
+  expect_true(is.na(m_drop$coverage[4]))
+  expect_equal(m_drop$mask_audit$complete_voxels, 2L)
+  expect_equal(m_drop$mask_audit$retained_voxels, 3L)
+  expect_equal(m_drop$mask_audit$participants$dropped_voxels[m_drop$mask_audit$participants$id == "A"], 1L)
+  expect_equal(m_drop$mask_audit$participants$dropped_voxels[m_drop$mask_audit$participants$id == "B"], 0L)
+  expect_true(all(is.finite(as.numeric(m_drop$maps$signal)[1:3])))
+  expect_true(is.na(m_drop$nested$A[["1"]]$signal$delta_r2[2]))
+  expect_true(is.finite(m_drop$nested$B[["1"]]$signal$delta_r2[2]))
+  expect_equal(nrow(m_drop$bms[["1"]]$assignment), 2L)
+
+  # Also verify voxelwise BMS with partial coverage.
+  expect_warning(
+    m_vox <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                               bms = "voxelwise", bootstrap = 0L),
+    "mask_audit"
+  )
+  expect_true(all(is.finite(as.numeric(m_vox$bms$bor)[1:3])))
+
+  # 3. "intersect" removes voxel 2 for ALL participants so group maps and group$delta match exactly.
+  expect_warning(
+    m_int <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                               weighting = "parcel", bms = "roi_mean",
+                               constant_voxels = "intersect", bootstrap = 0L),
+    "via intersection"
+  )
+  expect_equal(m_int$settings$constant_voxels, "intersect")
+  expect_equal(as.numeric(m_int$coverage)[1:3], c(1, 0, 1))
+  expect_true(is.na(m_int$maps$signal[2]))
+  expect_equal(m_int$mask_audit$retained_voxels, 2L)
+  expect_equal(m_int$mask_audit$dropped_voxels, 1L)
+  expect_equal(weighted.mean(as.numeric(m_int$maps$signal)[c(1, 3)], c(0.5, 0.5)),
+               m_int$group$delta[m_int$group$model == "signal"], tolerance = 1e-9)
+
+  # 4. Non-finite (NaN) voxel is dropped cleanly under "drop" and rejected under "error".
+  arr[2, 1, 1, 5L] <- NaN
+  RNifti::writeNifti(arr, img_a4)
+  expect_error(
+    compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                      constant_voxels = "error", bootstrap = 0L),
+    "Non-finite BOLD"
+  )
+  expect_warning(
+    m_nan <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                               bms = "roi_mean", bootstrap = 0L),
+    "mask_audit"
+  )
+  expect_equal(as.numeric(m_nan$coverage)[1:3], c(1, 0.5, 1))
+})
+
+test_that("C++ voxelwise RFX-BMS matches single-outcome BMS and handles partial NA coverage", {
+  set.seed(88)
+  ev_cube <- array(rnorm(25L * 4L * 12L), c(25L, 4L, 12L))
+  ev_cube[c(2L, 9L, 17L), , 4L] <- NA_real_
+  ev_cube[, , 7L] <- NA_real_
+  res <- l1_bms_voxelwise_cpp(ev_cube)
+  models <- paste0("m", 1:4)
+
+  # Complete voxel
+  f1 <- l1_model_bms(`colnames<-`(ev_cube[, , 1L], models))
+  expect_equal(as.numeric(res$values[1L, , 1L]), f1$models$frequency, tolerance = 1e-12)
+  expect_equal(as.numeric(res$values[1L, , 4L]), f1$models$exceedance, tolerance = 1e-12)
+  expect_equal(as.numeric(res$values[1L, , 5L]), f1$models$protected_exceedance, tolerance = 1e-12)
+  expect_equal(res$bor[1L], f1$bor, tolerance = 1e-12)
+
+  # Partial-coverage voxel
+  f4 <- l1_model_bms(`colnames<-`(ev_cube[-c(2L, 9L, 17L), , 4L], models))
+  expect_equal(as.numeric(res$values[4L, , 5L]), f4$models$protected_exceedance, tolerance = 1e-12)
+  expect_equal(res$bor[4L], f4$bor, tolerance = 1e-12)
+
+  # All-NA voxel stays NA
+  expect_true(all(is.na(res$values[7L, , ])))
+  expect_true(is.na(res$bor[7L]))
+
+  # Sharp large-N k=3 exceedance matches direct stats::integrate
+  lme_sharp <- rbind(
+    matrix(rep(c(10, 0, 0), 500L), ncol = 3L, byrow = TRUE),
+    matrix(rep(c(0, 10, 0), 650L), ncol = 3L, byrow = TRUE),
+    matrix(rep(c(0, 0, 10), 1L), ncol = 3L, byrow = TRUE)
+  )
+  colnames(lme_sharp) <- c("a", "b", "c")
+  fs <- l1_model_bms(lme_sharp)
+  expect_equal(sum(fs$models$exceedance), 1, tolerance = 1e-10)
+  expect_gt(fs$models$exceedance[2L], 0.9999)
+})
