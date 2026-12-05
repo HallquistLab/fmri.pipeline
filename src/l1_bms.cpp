@@ -513,7 +513,7 @@ Rcpp::List l1_bms_voxelwise_cpp(const arma::cube& ev_cube) {
   std::vector<double> row_major(static_cast<size_t>(n_sub) * k);
 
   for (int v = 0; v < n_vox; ++v) {
-    if ((v & 2047) == 0) Rcpp::checkUserInterrupt();
+    if ((v & 511) == 0) Rcpp::checkUserInterrupt();
     const double* slice_ptr = ev_cube.slice_memptr(static_cast<arma::uword>(v));
     int n_ok = 0;
     for (int i = 0; i < n_sub; ++i) {

@@ -118,6 +118,12 @@ test_that("random effects BMS preserves row offsets, symmetry and model labels",
   expect_equal(shifted$assignment, fit$assignment)
   expect_equal(shifted$bor, fit$bor)
   expect_equal(rowSums(fit$assignment), rep(1, 5))
+  expect_s3_class(fit, "l1_model_bms")
+  out_bms <- capture.output(ret_bms <- print(fit))
+  expect_identical(ret_bms, fit)
+  expect_true(any(grepl("<l1_model_bms>", out_bms, fixed = TRUE)))
+  expect_true(any(grepl("BOR =", out_bms, fixed = TRUE)))
+  expect_true(any(grepl("protected_exceedance", out_bms, fixed = TRUE)))
   # SPM12 spm_BMS(lme, [], 0), MATLAB R2024b. SPM stops at a 1e-3
   # change in Dirichlet counts; our tighter tolerance shifts the last digits.
   expect_equal(fit$models$alpha, c(4.55271348, 2.44728652), tolerance = 2e-4)

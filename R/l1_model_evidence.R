@@ -5,9 +5,11 @@
 #' @param log_evidence Finite numeric matrix with independent participants in rows
 #'   and at least two named candidate models in columns. Log Bayes factors against
 #'   a common reference are equivalent. Supply one spatial outcome at a time.
-#' @return A list with model frequencies, marginal 95% credible intervals,
-#'   exceedance and protected exceedance probabilities, Bayesian omnibus risk
-#'   (bor), and the participant-by-model assignment probabilities.
+#' @return An object of class \code{"l1_model_bms"} (a list) with model
+#'   frequencies, marginal 95% credible intervals, exceedance and protected
+#'   exceedance probabilities (\code{$models}), Bayesian omnibus risk
+#'   (\code{$bor}), the input \code{$log_evidence}, and the participant-by-model
+#'   assignment probabilities (\code{$assignment}).
 #' @references Stephan et al. (2009), doi:10.1016/j.neuroimage.2009.03.025.
 #'   Rigoux et al. (2014), doi:10.1016/j.neuroimage.2013.08.065.
 #' @export
@@ -19,11 +21,33 @@ l1_model_bms <- function(log_evidence) {
   if (any(!is.finite(log_evidence))) stop("All participants need finite evidence for every model.")
   fit <- l1_bms_single_cpp(log_evidence)
   dimnames(fit$assignment) <- dimnames(log_evidence)
-  list(log_evidence = log_evidence,
-       models = data.frame(model = models, alpha = unname(fit$alpha), frequency = fit$frequency,
-         lower = fit$lower, upper = fit$upper, exceedance = fit$exceedance,
-         protected_exceedance = fit$protected_exceedance, row.names = NULL),
-       bor = fit$bor, assignment = fit$assignment)
+  structure(
+    list(log_evidence = log_evidence,
+         models = data.frame(model = models, alpha = unname(fit$alpha), frequency = fit$frequency,
+           lower = fit$lower, upper = fit$upper, exceedance = fit$exceedance,
+           protected_exceedance = fit$protected_exceedance, row.names = NULL),
+         bor = fit$bor, assignment = fit$assignment),
+    class = "l1_model_bms"
+  )
+}
+
+#' @param x An \code{l1_model_bms} object returned by \code{l1_model_bms()}.
+#' @param digits Number of decimal digits for formatted numeric output.
+#' @param ... Unused; included for S3 generic compatibility.
+#' @rdname l1_model_bms
+#' @export
+print.l1_model_bms <- function(x, digits = 4L, ...) {
+  checkmate::assert_count(digits)
+  n_sub <- nrow(x$assignment)
+  n_mod <- nrow(x$models)
+  cat(sprintf("<l1_model_bms> %d models | %d participant(s) | BOR = %.*f\n",
+              n_mod, n_sub, digits, x$bor))
+  tbl <- x$models
+  for (col in c("alpha", "frequency", "lower", "upper", "exceedance", "protected_exceedance")) {
+    tbl[[col]] <- round(tbl[[col]], digits)
+  }
+  print(tbl, row.names = FALSE)
+  invisible(x)
 }
 
 # Sufficient statistics in the orthonormal complement of the run nuisance

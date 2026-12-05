@@ -147,6 +147,7 @@ void l1_whiten_inplace(arma::mat& x, const arma::vec& d, const arma::vec& s, dou
   const double* dp = d.memptr();
   const double* sp = s.memptr();
   for (arma::uword j = 0; j < x.n_cols; ++j) {
+    if ((j & 2047) == 0) Rcpp::checkUserInterrupt();
     double* col = x.colptr(j);
     for (arma::uword i = m - 1; i >= 1; --i) {
       col[i] = dp[i] * col[i] + sp[i] * col[i - 1];
@@ -295,6 +296,7 @@ struct L1ArWhitener {
     const double* pp = phi.memptr();
     const double sc = tail_scale;
     for (arma::uword j = 0; j < x.n_cols; ++j) {
+      if ((j & 2047) == 0) Rcpp::checkUserInterrupt();
       double* col = x.colptr(j);
       for (arma::uword ii = m; ii-- > 0; ) {
         int bi = bnd_idx[ii];
