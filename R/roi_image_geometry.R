@@ -11,12 +11,12 @@ roi_image_geometry <- function(image) {
   )
 }
 
-validate_roi_geometry <- function(mask, image, mask_file, image_file, tolerance = 1e-4) {
+validate_roi_geometry <- function(mask, image, mask_file, image_file, tolerance = 1e-4, single_volume = TRUE) {
   close <- function(x, y) {
     length(x) == length(y) && all(is.finite(x)) && all(is.finite(y)) &&
       all(abs(x - y) <= tolerance)
   }
-  compatible <- identical(mask$dim, image$dim) && image$volumes == 1 &&
+  compatible <- identical(mask$dim, image$dim) && (!single_volume || image$volumes == 1) &&
     identical(mask$units, image$units) && close(mask$spacing, image$spacing) &&
     close(mask$affine, image$affine)
   if (!isTRUE(compatible)) {

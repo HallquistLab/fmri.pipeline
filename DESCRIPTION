@@ -1,8 +1,8 @@
 Package: fmri.pipeline
 Type: Package
 Title: Hierarchical fMRI GLMs with FSL, AFNI, and SPM
-Version: 0.5-1
-Date: 2026-12-03
+Version: 0.5-2
+Date: 2026-12-05
 Authors@R: c(person("Michael", "Hallquist", role = c("aut", "cre"),
     email = "michael.hallquist@gmail.com"))
 Maintainer: Michael Hallquist <michael.hallquist@gmail.com>
