@@ -164,58 +164,61 @@ comparison_fit <- function(xx, xy, yy, df, prior, prior_logdet = sum(log(diag(ch
 }
 
 comparison_model_scores <- function(runs, training, cols, total, g, nested = FALSE,
-                                    evidence = c("uip", "zs", "hyper_gn", "cvlme")) {
+                                    evidence = c("uip", "zs", "hyper_gn", "cvlme"),
+                                    run_weights = NULL) {
   evidence <- match.arg(evidence)
+  if (is.null(run_weights)) run_weights <- rep(1, length(runs))
   xx <- total$xx[cols, cols, drop = FALSE]
   xy <- total$xy[cols, , drop = FALSE]
   if (any(diag(xx) <= 0) || qr(stats::cov2cor(xx))$rank < nrow(xx)) {
     stop("Task columns are unestimable in the training or full design.")
   }
   chol_xx <- chol(xx)
+  total_log_jac <- total$log_jac %||% 0
   if (evidence == "uip") {
     prior <- xx / g
     prior_logdet <- sum(log(diag(chol_xx))) - 0.5 * nrow(xx) * log(g)
     full <- comparison_fit(xx, xy, total$yy, total$df, prior, prior_logdet)
-    folds <- Map(function(test, train_data) {
+    folds <- Map(function(test, train_data, w_f) {
       test_xx <- test$xx[cols, cols, drop = FALSE]
       test_xy <- test$xy[cols, , drop = FALSE]
       train <- comparison_fit(train_data$xx[cols, cols, drop = FALSE], train_data$xy[cols, , drop = FALSE],
                               train_data$yy, train_data$df, prior, prior_logdet)
-      error <- test$yy - 2 * colSums(train$beta * test_xy) +
-        colSums(train$beta * (test_xx %*% train$beta))
-      list(score = full$log_ml - train$log_ml, error = error)
-    }, runs, training)
-    visit_evidence <- full$log_ml
+      error <- (test$yy - 2 * colSums(train$beta * test_xy) +
+        colSums(train$beta * (test_xx %*% train$beta))) / w_f
+      list(score = full$log_ml - train$log_ml + (test$log_jac %||% 0), error = error)
+    }, runs, training, as.list(run_weights))
+    visit_evidence <- full$log_ml + total_log_jac
   } else if (evidence %in% c("zs", "hyper_gn")) {
     grid <- comparison_g_mixture_grid(evidence, total$df)
     full <- comparison_fit_mixture(xx, xy, total$yy, total$df, chol_xx, grid,
                                    is_full = TRUE, need_beta = FALSE)
-    folds <- Map(function(test, train_data) {
+    folds <- Map(function(test, train_data, w_f) {
       test_xx <- test$xx[cols, cols, drop = FALSE]
       test_xy <- test$xy[cols, , drop = FALSE]
       train <- comparison_fit_mixture(train_data$xx[cols, cols, drop = FALSE],
                                       train_data$xy[cols, , drop = FALSE],
                                       train_data$yy, train_data$df, chol_xx, grid,
                                       is_full = FALSE, need_beta = TRUE)
-      error <- test$yy - 2 * colSums(train$beta * test_xy) +
-        colSums(train$beta * (test_xx %*% train$beta))
-      list(score = full$log_ml - train$log_ml, error = error)
-    }, runs, training)
-    visit_evidence <- full$log_ml
+      error <- (test$yy - 2 * colSums(train$beta * test_xy) +
+        colSums(train$beta * (test_xx %*% train$beta))) / w_f
+      list(score = full$log_ml - train$log_ml + (test$log_jac %||% 0), error = error)
+    }, runs, training, as.list(run_weights))
+    visit_evidence <- full$log_ml + total_log_jac
   } else {
     # MACS cvLME (Soch et al., 2016): non-informative base prior, each fold's
     # out-of-sample LME uses the training posterior as prior, summed across folds.
     full <- comparison_fit_ni(xx, xy, total$yy, total$df, chol_xx = chol_xx)
-    folds <- Map(function(test, train_data) {
+    folds <- Map(function(test, train_data, w_f) {
       test_xx <- test$xx[cols, cols, drop = FALSE]
       test_xy <- test$xy[cols, , drop = FALSE]
       train <- comparison_fit_ni(train_data$xx[cols, cols, drop = FALSE],
                                  train_data$xy[cols, , drop = FALSE],
                                  train_data$yy, train_data$df)
-      error <- test$yy - 2 * colSums(train$beta * test_xy) +
-        colSums(train$beta * (test_xx %*% train$beta))
-      list(score = full$log_ml - train$log_ml, error = error)
-    }, runs, training)
+      error <- (test$yy - 2 * colSums(train$beta * test_xy) +
+        colSums(train$beta * (test_xx %*% train$beta))) / w_f
+      list(score = full$log_ml - train$log_ml + (test$log_jac %||% 0), error = error)
+    }, runs, training, as.list(run_weights))
     visit_evidence <- Reduce(`+`, lapply(folds, "[[", "score"))
   }
   rss <- if (nested) total$yy - colSums(forwardsolve(t(chol_xx), xy) ^ 2)

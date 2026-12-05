@@ -1004,3 +1004,220 @@ test_that("runs dropped during L1 setup (e.g., missing events) align cleanly and
     "different retained runs"
   )
 })
+
+test_that("heteroscedastic GLS precision weighting matches exact multivariate-t density, WLS F-test, and Jacobian scale invariance", {
+  set.seed(2026)
+  n_r <- c(18L, 22L, 16L)
+  p <- 3L
+  w_true <- c(2.0, 0.5, 0.25) # intentionally NOT unit-geometric-mean to test exact Jacobian
+  xs <- lapply(n_r, function(n) matrix(rnorm(n * p), nrow = n, ncol = p))
+  beta_true <- c(1.2, -0.8, 0.9)
+  ys <- Map(function(x, w) x %*% beta_true + rnorm(nrow(x), sd = 1 / sqrt(w)), xs, as.list(w_true))
+
+  make_runs <- function(weights) {
+    Map(function(x, y, w) {
+      n <- nrow(x)
+      list(xx = w * crossprod(x), xy = w * crossprod(x, y), yy = w * sum(y ^ 2),
+           df = n, volumes = n, log_jac = 0.5 * n * log(w))
+    }, xs, ys, as.list(weights))
+  }
+
+  # 1. Exact agreement with analytical heteroscedastic multivariate-t predictive density on every fold
+  runs_w <- make_runs(w_true)
+  total_w <- Reduce(add_comparison_stats, runs_w)
+  train_w <- lapply(seq_along(runs_w), function(f) Reduce(add_comparison_stats, runs_w[-f]))
+  g_val <- sum(n_r)
+  sc_uip <- comparison_model_scores(runs_w, train_w, 1:p, total_w, g_val,
+                                    nested = TRUE, evidence = "uip", run_weights = w_true)
+
+  prior <- total_w$xx / g_val
+  for (f in seq_along(runs_w)) {
+    v_mat <- solve(prior + train_w[[f]]$xx)
+    beta_hat <- v_mat %*% train_w[[f]]$xy
+    df_tr <- train_w[[f]]$df
+    s2_tr <- (train_w[[f]]$yy - crossprod(train_w[[f]]$xy, beta_hat))[1L] / df_tr
+    xf <- xs[[f]]; yf <- ys[[f]]; nf <- nrow(xf)
+    cov_f <- s2_tr * (diag(nf) / w_true[f] + xf %*% v_mat %*% t(xf))
+    err_f <- yf - xf %*% beta_hat
+    log_pred_exact <- lgamma((df_tr + nf) / 2) - lgamma(df_tr / 2) -
+      0.5 * nf * log(df_tr * pi) -
+      0.5 * as.numeric(determinant(cov_f, logarithm = TRUE)$modulus) -
+      0.5 * (df_tr + nf) * log1p(as.numeric(crossprod(err_f, solve(cov_f, err_f))) / df_tr)
+    expect_equal(as.numeric(sc_uip$folds[[f]]$score), log_pred_exact, tolerance = 1e-11)
+    # Unweighted squared prediction error matches ||y_f - X_f beta_hat||^2 exactly
+    expect_equal(as.numeric(sc_uip$folds[[f]]$error), sum(err_f ^ 2), tolerance = 1e-12)
+  }
+
+  # 2. Exact invariance of log predictive scores and log evidence under arbitrary constant rescaling
+  #    w' = c * w across ALL four evidence formulations (proves Jacobian + RSS math is exact).
+  c_scale <- 7.3
+  runs_scaled <- make_runs(c_scale * w_true)
+  total_scaled <- Reduce(add_comparison_stats, runs_scaled)
+  train_scaled <- lapply(seq_along(runs_scaled), function(f) Reduce(add_comparison_stats, runs_scaled[-f]))
+  for (ev in c("uip", "zs", "hyper_gn", "cvlme")) {
+    s1 <- comparison_model_scores(runs_w, train_w, 1:p, total_w, g_val,
+                                  evidence = ev, run_weights = w_true)
+    s2 <- comparison_model_scores(runs_scaled, train_scaled, 1:p, total_scaled, g_val,
+                                  evidence = ev, run_weights = c_scale * w_true)
+    expect_equal(s2$evidence, s1$evidence, tolerance = 1e-10)
+    for (f in seq_along(runs_w)) {
+      expect_equal(s2$folds[[f]]$score, s1$folds[[f]]$score, tolerance = 1e-10)
+      expect_equal(s2$folds[[f]]$error, s1$folds[[f]]$error, tolerance = 1e-11)
+    }
+  }
+
+  # 3. Exact agreement of nested WLS partial F and delta_r2 with stats::lm(..., weights = ...)
+  sc_ref <- comparison_model_scores(runs_w, train_w, 1:1, total_w, g_val,
+                                    nested = TRUE, evidence = "uip", run_weights = w_true)
+  x_all <- do.call(rbind, xs)
+  y_all <- as.numeric(do.call(rbind, ys))
+  w_all <- rep(w_true, times = n_r)
+  lm_ref <- stats::lm(y_all ~ 0 + x_all[, 1, drop = FALSE], weights = w_all)
+  lm_full <- stats::lm(y_all ~ 0 + x_all, weights = w_all)
+  an <- stats::anova(lm_ref, lm_full)
+  extra <- p - 1L
+  res_df <- sum(n_r) - p
+  gain <- sc_ref$rss - sc_uip$rss
+  partial_f <- (gain / extra) / (sc_uip$rss / res_df)
+  expect_equal(as.numeric(partial_f), an$F[2L], tolerance = 1e-11)
+  expect_equal(as.numeric(gain / total_w$yy),
+               (sum(w_all * stats::resid(lm_ref) ^ 2) - sum(w_all * stats::resid(lm_full) ^ 2)) / sum(w_all * y_all ^ 2),
+               tolerance = 1e-12)
+})
+
+test_that("run_variance = 'auto' recovers true heteroscedastic weights, beats equal weighting, and stays untouched on homoscedastic/gain-shifted data", {
+  # Build a 20-voxel (5x4x1), 4-run fixture with strong static voxel-to-voxel noise heterogeneity
+  # and a 4x noise SD (16x variance) spike in Run 4 while keeping baseline (1000) and slopes constant.
+  build_hetero_fixture <- function(root, run_noise_sd = c(1, 1, 1, 4), run_gain = c(1, 1, 1, 1)) {
+    set.seed(314)
+    dims <- c(5L, 4L, 1L)
+    n_vox <- prod(dims)
+    mask <- file.path(root, "mask20.nii")
+    write_vol <- function(values, file) {
+      hdr <- RNifti::niftiHeader(values)
+      hdr$qform_code <- 1L
+      hdr$pixdim[1:4] <- c(-1, 2, 2, 3)
+      RNifti::writeNifti(RNifti::asNifti(values, reference = hdr), file)
+    }
+    write_vol(array(rep(c(1L, 2L), each = 10L), dims), mask)
+    specs <- list(base = "cue", signal = c("cue", "rpe"), noise = c("cue", "junk"))
+    runs <- 1:4
+    subjects <- c("S1", "S2")
+    run_data <- expand.grid(id = subjects, session = 1L, run_number = runs, stringsAsFactors = FALSE)
+    run_data$exclude_run <- FALSE
+    gpa <- structure(list(glm_software = "afni", output_directory = root, lgr_threshold = "warn",
+      subject_data = unique(run_data[c("id", "session")]), run_data = run_data,
+      l1_models = list(models = lapply(specs, function(x) list(regressors = x)))),
+      class = "glm_pipeline_arguments")
+    n <- 65L
+    # Static voxel-to-voxel noise SD heterogeneity (0.5 to 3.0) across the 20 voxels
+    vox_base_sd <- seq(0.5, 3.0, length.out = n_vox)
+    for (id in subjects) {
+      design_convolved <- list()
+      images <- character(length(runs))
+      for (i in seq_along(runs)) {
+        img <- file.path(root, paste0(id, "-1-", runs[i], ".nii"))
+        images[i] <- img
+        cue <- rnorm(n); rpe <- rnorm(n); junk <- rnorm(n)
+        x <- data.frame(cue = cue, rpe = rpe, junk = junk)
+        eps <- matrix(rnorm(n_vox * n), nrow = n_vox)
+        eps <- sweep(eps, 1L, vox_base_sd * run_noise_sd[i], "*")
+        sig_mat <- outer(rep(1.0, n_vox), cue) + outer(rep(1.2, n_vox), rpe)
+        y <- run_gain[i] * (1000 + sig_mat + eps)
+        write_vol(array(y, c(dims, n)), img)
+        row <- gpa$run_data$id == id & gpa$run_data$run_number == runs[i]
+        gpa$run_data$run_nifti[row] <- img
+        design_convolved[[paste0("run_number", runs[i])]] <- x
+      }
+      d_obj <- list(design_convolved = design_convolved, run_nifti = images, runs_to_output = runs,
+                    run_volumes = rep(n, length(runs)), drop_volumes = 0L, tr = 1)
+      for (model in names(specs)) {
+        dir <- get_output_directory(gpa = gpa, glm_software = "afni", id = id, session = 1L, l1_model = model)
+        dir.create(dir, recursive = TRUE)
+        save(d_obj, file = file.path(dir, paste0(model, "_bdm_setup.RData")))
+      }
+    }
+    list(gpa = gpa, mask = mask)
+  }
+
+  # 1. Strong pure heteroscedasticity in Run 4 (SD 4x => variance 16x), baseline and slopes unchanged
+  fh <- build_hetero_fixture(withr::local_tempdir(), run_noise_sd = c(1, 1, 1, 4))
+  m_auto <- compare_l1_models(fh$gpa, c("base", "signal", "noise"), fh$mask, rho = 0,
+                              bms = "roi_mean", nested = TRUE, bootstrap = 0L,
+                              run_variance = "auto")
+  m_eq <- compare_l1_models(fh$gpa, c("base", "signal", "noise"), fh$mask, rho = 0,
+                            bms = "roi_mean", nested = TRUE, bootstrap = 0L,
+                            run_variance = "equal")
+
+  expect_equal(m_auto$settings$run_variance, "auto")
+  # Pure noise inflation must NOT trigger scale_runs = "auto" (baseline median unchanged)
+  expect_equal(m_auto$audit$S1[["1"]]$scaling$applied, "none_already_scaled")
+  # run_variance = "auto" detects the 16x variance inflation and recovers weights accurately
+  v_aud <- m_auto$audit$S1[["1"]]$variance
+  expect_equal(v_aud$applied, "auto_weighted")
+  expect_gt(v_aud$shrinkage, 0.95)
+  ratio_est <- v_aud$runs$weight[1L] / v_aud$runs$weight[4L]
+  expect_gt(ratio_est, 10)
+  expect_lt(ratio_est, 25)
+  # Unit geometric mean normalization across df: sum(df * log(w)) == 0
+  expect_equal(sum(log(v_aud$runs$weight)), 0, tolerance = 1e-12)
+
+  # Weighted GLS strictly beats equal weighting on BOTH held-out delta and predictive_r2
+  # (especially on clean folds 1-3, where equal weighting is corrupted by noisy Run 4!)
+  expect_gt(m_auto$group$delta[m_auto$group$model == "signal"],
+            m_eq$group$delta[m_eq$group$model == "signal"])
+  expect_gt(m_auto$group$predictive_r2[m_auto$group$model == "signal"],
+            m_eq$group$predictive_r2[m_eq$group$model == "signal"])
+  clean_auto <- m_auto$folds[m_auto$folds$model == "signal" & m_auto$folds$fold %in% c("1", "2", "3"), ]
+  clean_eq <- m_eq$folds[m_eq$folds$model == "signal" & m_eq$folds$fold %in% c("1", "2", "3"), ]
+  expect_gt(mean(clean_auto$predictive_r2), mean(clean_eq$predictive_r2) + 0.01)
+
+  # Also check summary() reports run variance weighting
+  s_auto <- summary(m_auto)
+  expect_true(is.data.frame(s_auto$variance))
+  expect_true(any(grepl("Run variance weighting across visits: auto_weighted",
+                        capture.output(print(s_auto)))))
+
+  # Also works cleanly across zs, hyper_gn, and cvlme
+  for (ev in c("zs", "hyper_gn", "cvlme")) {
+    mev_auto <- compare_l1_models(fh$gpa, c("base", "signal"), fh$mask, rho = 0,
+                                  evidence = ev, bootstrap = 0L, run_variance = "auto")
+    mev_eq <- compare_l1_models(fh$gpa, c("base", "signal"), fh$mask, rho = 0,
+                                evidence = ev, bootstrap = 0L, run_variance = "equal")
+    expect_gt(mev_auto$group$delta[mev_auto$group$model == "signal"],
+              mev_eq$group$delta[mev_eq$group$model == "signal"])
+  }
+
+  # 2. Homoscedastic runs: run_variance = "auto" stays strictly equal (bit-for-bit identical to "equal")
+  f_hom <- build_hetero_fixture(withr::local_tempdir(), run_noise_sd = c(1, 1, 1, 1))
+  m_hom_auto <- compare_l1_models(f_hom$gpa, c("base", "signal"), f_hom$mask, rho = 0,
+                                  bootstrap = 0L, run_variance = "auto")
+  m_hom_eq <- compare_l1_models(f_hom$gpa, c("base", "signal"), f_hom$mask, rho = 0,
+                                bootstrap = 0L, run_variance = "equal")
+  expect_equal(m_hom_auto$audit$S1[["1"]]$variance$applied, "auto_equal")
+  expect_equal(m_hom_auto$audit$S1[["1"]]$variance$runs$weight, rep(1, 4))
+  expect_equal(m_hom_auto$group, m_hom_eq$group, tolerance = 1e-12)
+
+  # 3. Orthogonality with scale_runs: a pure 2.5x multiplicative gain shift on Run 4 is fixed by
+  #    scale_runs = "auto" BEFORE variance estimation, leaving run_variance = "auto" at auto_equal!
+  f_gain <- build_hetero_fixture(withr::local_tempdir(), run_noise_sd = c(1, 1, 1, 1),
+                                 run_gain = c(1, 1, 1, 2.5))
+  m_gain <- compare_l1_models(f_gain$gpa, c("base", "signal"), f_gain$mask, rho = 0,
+                              bootstrap = 0L, scale_runs = "auto", run_variance = "auto")
+  expect_equal(m_gain$audit$S1[["1"]]$scaling$applied, "auto_grand_mean")
+  expect_equal(m_gain$audit$S1[["1"]]$variance$applied, "auto_equal")
+  expect_equal(m_gain$group$delta, m_hom_eq$group$delta, tolerance = 1e-4)
+
+  # 4. Regression check: predictive_r2 stays finite when a middle voxel is dropped under constant_voxels = "drop"
+  img_s1_r1 <- f_hom$gpa$run_data$run_nifti[f_hom$gpa$run_data$id == "S1" & f_hom$gpa$run_data$run_number == 1L]
+  arr_drop <- as.array(RNifti::readNifti(img_s1_r1))
+  arr_drop[2, 1, 1, ] <- 0
+  RNifti::writeNifti(RNifti::asNifti(arr_drop, reference = RNifti::niftiHeader(img_s1_r1)), img_s1_r1)
+  expect_warning(
+    m_drop_r2 <- compare_l1_models(f_hom$gpa, c("base", "signal"), f_hom$mask, rho = 0,
+                                   constant_voxels = "drop", bootstrap = 0L),
+    "mask_audit"
+  )
+  expect_true(all(is.finite(m_drop_r2$folds$predictive_r2)))
+  expect_true(all(is.finite(m_drop_r2$group$predictive_r2)))
+})

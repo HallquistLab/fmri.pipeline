@@ -65,6 +65,18 @@
 #'   \code{"psc"} rescales each positive-baseline voxel in each run to mean 100
 #'   (percent signal change). Explicit \code{"grand_mean"} and \code{"psc"} fail
 #'   closed if BOLD baselines appear demeaned or non-positive.
+#' @param run_variance Cross-run heteroscedasticity handling within each visit.
+#'   \code{"auto"} (default) estimates each run's relative residual variance from
+#'   the common whitened union of candidate task designs (pooled across valid
+#'   mask voxels as the median per-voxel log-variance ratio with positive-part
+#'   Empirical-Bayes shrinkage toward homoscedasticity) and applies
+#'   inverse-variance GLS precision weights (\eqn{\sigma_r^2 = \sigma^2 / w_r},
+#'   normalized so \eqn{\prod_r w_r^{\mathrm{df}_r / \sum \mathrm{df}} = 1} with
+#'   exact fold Jacobians \eqn{\frac{1}{2}\mathrm{df}_f \log w_f}) whenever the
+#'   shrunk run-to-run variance ratio is at least 1.15; homoscedastic visits
+#'   remain equally weighted. \code{"weighted"} always applies the shrunk
+#'   inverse-variance precision weights, and \code{"equal"} enforces equal
+#'   run variance (\eqn{w_r = 1}).
 #' @param on_error Stop at incomplete input (default) or exclude the participant
 #'   and record the failed visit and reason for every candidate.
 #' @param backend Optional L1 backend name (\code{"afni"}, \code{"fsl"}, or
@@ -107,6 +119,7 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
                               single_run_gap = NULL, bootstrap = 2000L, nested = FALSE, high_pass_seconds = NULL,
                               constant_voxels = c("drop", "intersect", "error"),
                               scale_runs = c("auto", "none", "grand_mean", "psc"),
+                              run_variance = c("auto", "weighted", "equal"),
                               on_error = c("stop", "exclude"),
                               backend = NULL,
                               allow_bdm_refit = FALSE,
@@ -116,6 +129,7 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
   evidence <- match.arg(evidence)
   constant_voxels <- match.arg(constant_voxels)
   scale_runs <- match.arg(scale_runs)
+  run_variance <- match.arg(run_variance)
   on_error <- match.arg(on_error)
   checkmate::assert_flag(allow_bdm_refit)
   checkmate::assert_int(ncores, lower = 1L)
@@ -242,7 +256,7 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
     censor_column = censor_column, single_run_gap = single_run_gap, g = g, bms = bms,
     reference = reference, nested = nested, high_pass_seconds = high_pass_seconds,
     evidence_method = evidence, constant_voxels = visit_policy,
-    weighting = weighting, scale_runs = scale_runs
+    weighting = weighting, scale_runs = scale_runs, run_variance = run_variance
   )
   results <- list()
   for (item in score_out) {
@@ -311,7 +325,7 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
       bms = bms, evidence = evidence, rho = rho, drift = drift, high_pass_seconds = high_pass_seconds,
       g = g, nested = nested, bootstrap = bootstrap, censor_column = censor_column,
       single_run_gap = single_run_gap, constant_voxels = constant_voxels, scale_runs = scale_runs,
-      ncores = ncores)),
+      run_variance = run_variance, ncores = ncores)),
     class = "l1_model_comparison")
 }
 
@@ -340,9 +354,9 @@ print.l1_model_comparison <- function(x, digits = 4L, ...) {
   s <- x$settings
   cat(sprintf("<l1_model_comparison> %d models | %d participant(s) | %d fold row(s)\n",
               n_models, n_sub, n_folds))
-  cat(sprintf("  reference: %s | evidence: %s | rho: %s | scale_runs: %s | weighting: %s\n",
+  cat(sprintf("  reference: %s | evidence: %s | rho: %s | scale_runs: %s | run_variance: %s | weighting: %s\n",
               s$reference, s$evidence %||% "uip", as.character(s$rho),
-              s$scale_runs %||% "none", s$weighting))
+              s$scale_runs %||% "none", s$run_variance %||% "equal", s$weighting))
   if (!is.null(x$mask_audit)) {
     ma <- x$mask_audit
     cat(sprintf("  mask: %d/%d complete voxels (%d retained, policy: %s) | exclusions: %d\n",
@@ -404,12 +418,20 @@ summary.l1_model_comparison <- function(object, ...) {
     )
   } else NULL
 
-  # Run scaling summary across visits.
+  # Run scaling and cross-run variance weighting summaries across visits.
   scale_applied <- unlist(lapply(object$audit, function(p_visits) {
     vapply(p_visits, function(v) v$scaling$applied %||% "none", character(1))
   }), use.names = FALSE)
   scaling_summary <- if (length(scale_applied)) {
     tab <- table(scale_applied)
+    data.frame(applied = names(tab), visits = as.integer(tab), row.names = NULL)
+  } else NULL
+
+  var_applied <- unlist(lapply(object$audit, function(p_visits) {
+    vapply(p_visits, function(v) v$variance$applied %||% "equal", character(1))
+  }), use.names = FALSE)
+  variance_summary <- if (length(var_applied)) {
+    tab <- table(var_applied)
     data.frame(applied = names(tab), visits = as.integer(tab), row.names = NULL)
   } else NULL
 
@@ -469,6 +491,7 @@ summary.l1_model_comparison <- function(object, ...) {
     subject_wins = subject_wins,
     noise = noise_summary,
     scaling = scaling_summary,
+    variance = variance_summary,
     mask = object$mask_audit,
     bms = bms_summary,
     exclusions = object$exclusions
@@ -511,6 +534,10 @@ print.summary.l1_model_comparison <- function(x, digits = 4L, ...) {
   if (!is.null(x$scaling)) {
     sc_str <- paste(sprintf("%s (%d)", x$scaling$applied, x$scaling$visits), collapse = ", ")
     cat(sprintf("Run scaling across visits: %s\n", sc_str))
+  }
+  if (!is.null(x$variance)) {
+    vr_str <- paste(sprintf("%s (%d)", x$variance$applied, x$variance$visits), collapse = ", ")
+    cat(sprintf("Run variance weighting across visits: %s\n", vr_str))
   }
   if (!is.null(x$mask)) {
     ma <- x$mask
@@ -791,7 +818,8 @@ comparison_scan_participant <- function(id, sessions_by_id, gpa, models, backend
 comparison_score_participant <- function(id, sessions_by_id, gpa, models, backend, model_backends,
                                          target, rho, drift, censor_column, single_run_gap, g, bms,
                                          reference, nested, high_pass_seconds,
-                                         evidence_method, constant_voxels, weighting, scale_runs) {
+                                         evidence_method, constant_voxels, weighting, scale_runs,
+                                         run_variance) {
   sessions <- sessions_by_id[[id]]
   participant <- list()
   for (session in sessions) {
@@ -799,7 +827,8 @@ comparison_score_participant <- function(id, sessions_by_id, gpa, models, backen
       comparison_visit(gpa, id, session, models, backend, target, rho, drift,
         censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
         evidence_method = evidence_method, constant_voxels = constant_voxels,
-        weighting = weighting, scale_runs = scale_runs, model_backends = model_backends),
+        weighting = weighting, scale_runs = scale_runs, run_variance = run_variance,
+        model_backends = model_backends),
       error = identity
     )
     if (inherits(v, "error")) {

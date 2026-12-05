@@ -499,10 +499,123 @@ comparison_visit_valid_voxels <- function(gpa, id, session, models, backend, tar
   valid
 }
 
+comparison_resolve_run_variance <- function(runs, valid_vox, run_variance = c("auto", "weighted", "equal")) {
+  run_variance <- match.arg(run_variance)
+  run_names <- names(runs)
+  n_runs <- length(runs)
+  make_equal <- function(applied) {
+    list(
+      requested = run_variance,
+      applied = applied,
+      weights = rep(1, n_runs),
+      shrinkage = 0,
+      max_ratio = 1,
+      runs = data.frame(
+        run = run_names,
+        raw_rel_var = rep(1, n_runs),
+        shrunk_rel_var = rep(1, n_runs),
+        weight = rep(1, n_runs),
+        row.names = NULL
+      )
+    )
+  }
+  if (run_variance == "equal") return(make_equal("equal"))
+  if (n_runs <= 1L) return(make_equal("auto_single_run"))
+
+  v_idx <- which(valid_vox)
+  n_v <- length(v_idx)
+  if (!n_v) return(make_equal(paste0(run_variance, "_fallback_equal")))
+
+  # Compute per-run, per-voxel residual variance under the common union of all
+  # candidate task designs (invariant to which candidate model is true).
+  s2 <- matrix(NA_real_, nrow = n_runs, ncol = n_v)
+  df_res_run <- numeric(n_runs)
+  df_run <- numeric(n_runs)
+  for (r in seq_len(n_runs)) {
+    run_r <- runs[[r]]
+    df_run[r] <- run_r$df
+    st_v <- run_r$stratum_id[v_idx]
+    df_res_acc <- numeric(n_v)
+    for (sf in unique(st_v)) {
+      pos_in_v <- which(st_v == sf)
+      cols_s <- v_idx[pos_in_v]
+      xx_u <- run_r$xx_by_stratum[[sf]]
+      df_s <- run_r$df_by_stratum[sf]
+      eig <- eigen(0.5 * (xx_u + t(xx_u)), symmetric = TRUE)
+      tol <- max(eig$values[1L], 0) * .Machine$double.eps * max(1L, nrow(xx_u)) * 100
+      pos <- eig$values > tol
+      rank_u <- sum(pos)
+      df_res <- df_s - rank_u
+      if (df_res >= 2L && rank_u > 0L) {
+        proj <- crossprod(eig$vectors[, pos, drop = FALSE], run_r$xy[, cols_s, drop = FALSE])
+        ssr <- colSums((proj ^ 2) / eig$values[pos])
+        rss <- pmax(run_r$yy[cols_s] - ssr, 0)
+        s2[r, pos_in_v] <- rss / df_res
+        df_res_acc[pos_in_v] <- df_res
+      } else {
+        s2[r, pos_in_v] <- run_r$yy[cols_s] / max(df_s, 1L)
+        df_res_acc[pos_in_v] <- max(df_s, 1L)
+      }
+    }
+    df_res_run[r] <- stats::median(df_res_acc)
+  }
+
+  ok_v <- colSums(!is.finite(s2) | s2 <= 0) == 0L
+  v_ok <- sum(ok_v)
+  if (!v_ok) return(make_equal(paste0(run_variance, "_fallback_equal")))
+
+  # Pool per-voxel log variance ratios across valid voxels to cancel static
+  # voxel-to-voxel noise heterogeneity and isolate pure run-to-run variance shifts.
+  log_s2 <- log(s2[, ok_v, drop = FALSE])
+  d_log <- sweep(log_s2, 2L, colMeans(log_s2), "-")
+  delta_raw <- apply(d_log, 1L, stats::median)
+  delta_raw <- delta_raw - stats::weighted.mean(delta_raw, df_run)
+
+  # Positive-part Empirical-Bayes (James-Stein) shrinkage toward homoscedasticity.
+  # Conservative effective independent voxel count accounts for spatial smoothness.
+  v_eff <- if (v_ok <= 4L) as.numeric(v_ok) else 4 + (v_ok - 4) / 4
+  v_samp <- (1 - 1 / n_runs) * (2 / pmax(df_res_run, 2)) * (pi / 2) / v_eff
+  s_obs <- mean(delta_raw ^ 2)
+  s_noise <- mean(v_samp)
+  shrinkage <- if (is.finite(s_obs) && s_obs > 0) max(0, 1 - s_noise / s_obs) else 0
+  delta_shrunk <- shrinkage * delta_raw
+  max_log <- log(20)
+  delta_shrunk <- pmin(pmax(delta_shrunk, -max_log), max_log)
+  delta_shrunk <- delta_shrunk - stats::weighted.mean(delta_shrunk, df_run)
+
+  raw_rel_var <- exp(delta_raw)
+  shrunk_rel_var <- exp(delta_shrunk)
+  max_ratio <- max(shrunk_rel_var) / min(shrunk_rel_var)
+
+  if (run_variance == "auto" && max_ratio < 1.15) {
+    weights <- rep(1, n_runs)
+    applied <- "auto_equal"
+  } else {
+    # Normalized so prod_r w_r^(df_r / sum df) == 1 (zero net visit Jacobian).
+    weights <- exp(-delta_shrunk)
+    applied <- if (run_variance == "auto") "auto_weighted" else "weighted"
+  }
+
+  list(
+    requested = run_variance,
+    applied = applied,
+    weights = weights,
+    shrinkage = shrinkage,
+    max_ratio = max_ratio,
+    runs = data.frame(
+      run = run_names,
+      raw_rel_var = raw_rel_var,
+      shrunk_rel_var = shrunk_rel_var,
+      weight = weights,
+      row.names = NULL
+    )
+  )
+}
+
 comparison_visit <- function(gpa, id, session, models, backend, target, rho, drift,
                              censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
                              evidence_method = "uip", constant_voxels = "drop", weighting = "voxel",
-                             scale_runs = "auto", model_backends = NULL) {
+                             scale_runs = "auto", run_variance = "auto", model_backends = NULL) {
   setup <- comparison_visit_setup(gpa, id, session, models, backend, model_backends = model_backends)
   metadata <- setup$metadata
   caches <- setup$caches
@@ -601,10 +714,17 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
   valid_roi <- if (bms == "roi_mean") Reduce(`&`, lapply(runs, `[[`, "valid_roi")) else logical(0)
   valid_outcomes <- which(c(valid_vox, valid_roi))
 
+  var_info <- comparison_resolve_run_variance(runs, valid_vox, run_variance = run_variance)
+  run_w <- var_info$weights
+  for (ri in seq_along(run_names)) {
+    audit[[run_names[ri]]]$weight <- run_w[ri]
+    audit[[run_names[ri]]]$rel_var <- var_info$runs$raw_rel_var[ri]
+  }
+
   n_outcomes <- length(runs[[1L]]$yy)
   total_volumes <- sum(vapply(runs, `[[`, integer(1), "volumes"))
   total_df <- sum(vapply(runs, `[[`, integer(1), "df"))
-  total_yy <- Reduce(`+`, lapply(runs, `[[`, "yy"))
+  total_yy_w <- Reduce(`+`, Map(function(r, w) w * r$yy, runs, as.list(run_w)))
   g_visit <- g %||% total_df
 
   single_stratum <- all(vapply(runs, function(r) length(r$strata) == 1L, logical(1)))
@@ -630,16 +750,18 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
   nested_ok <- if (nested) rep(TRUE, length(models)) else NULL
 
   for (o_idx in outcome_groups) {
-    g_runs <- lapply(runs, function(r) {
+    g_runs <- Map(function(r, w) {
       sf <- r$stratum_id[o_idx[1L]]
-      list(xx = r$xx_by_stratum[[sf]], xy = r$xy[, o_idx, drop = FALSE],
-           yy = r$yy[o_idx], df = r$df_by_stratum[sf], volumes = r$volumes)
-    })
+      df_sf <- r$df_by_stratum[sf]
+      list(xx = w * r$xx_by_stratum[[sf]], xy = w * r$xy[, o_idx, drop = FALSE],
+           yy = w * r$yy[o_idx], df = df_sf, volumes = r$volumes,
+           log_jac = 0.5 * df_sf * log(w))
+    }, runs, as.list(run_w))
     total_g <- Reduce(add_comparison_stats, g_runs)
     training_g <- lapply(seq_along(g_runs), function(f) Reduce(add_comparison_stats, g_runs[-f]))
     g_scores <- Map(function(columns, model) {
       tryCatch(comparison_model_scores(g_runs, training_g, columns, total_g, g %||% total_g$df,
-                                       nested, evidence = evidence_method),
+                                       nested, evidence = evidence_method, run_weights = run_w),
                error = function(e) stop(model, ": ", conditionMessage(e), call. = FALSE))
     }, cols, models)
     for (mi in seq_along(models)) {
@@ -690,7 +812,7 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
       fold <- scores[[m]]$folds[[f]]
       data.frame(id = id, session = session, fold = f, model = m, volumes = runs[[f]]$volumes,
         log_score = avg(fold$score), squared_error = avg(fold$error), null_error = avg(runs[[f]]$yy),
-        predictive_r2 = 1 - avg(fold$error[valid_idx] / runs[[f]]$yy[valid_idx]))
+        predictive_r2 = 1 - sum((fold$error[valid_idx] / runs[[f]]$yy[valid_idx]) * visit_weights))
     }))
   }))
   deltas <- lapply(scores, function(s) {
@@ -708,7 +830,7 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
     residual_df <- total_df - length(candidate)
     cand_rss <- pmax(scores[[i]]$rss[vox], 0)
     gain <- pmax(ref$rss[vox] - cand_rss, 0)
-    list(delta_r2 = gain / total_yy[vox],
+    list(delta_r2 = gain / total_yy_w[vox],
          partial_f = ifelse(cand_rss > 0, (gain / extra) / (cand_rss / residual_df),
                             ifelse(gain > 0, Inf, 0)),
          df = c(extra, residual_df))
@@ -720,5 +842,7 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
          caches = vapply(caches, "[[", character(1), "file"),
          evidence = evidence_method, g = if (evidence_method == "uip") g_visit else NA_real_,
          scaling = list(requested = scaling$requested, applied = scaling$applied, runs = scaling$summary),
+         variance = list(requested = var_info$requested, applied = var_info$applied,
+           shrinkage = var_info$shrinkage, max_ratio = var_info$max_ratio, runs = var_info$runs),
          valid_voxels = sum(valid_vox), dropped_voxels = sum(!valid_vox)))
 }

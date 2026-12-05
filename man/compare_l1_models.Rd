@@ -26,6 +26,7 @@ compare_l1_models(
   high_pass_seconds = NULL,
   constant_voxels = c("drop", "intersect", "error"),
   scale_runs = c("auto", "none", "grand_mean", "psc"),
+  run_variance = c("auto", "weighted", "equal"),
   on_error = c("stop", "exclude"),
   backend = NULL,
   allow_bdm_refit = FALSE,
@@ -117,6 +118,19 @@ rescales each run's positive mask median to 10,000 (FEAT-style), and
 \code{"psc"} rescales each positive-baseline voxel in each run to mean 100
 (percent signal change). Explicit \code{"grand_mean"} and \code{"psc"} fail
 closed if BOLD baselines appear demeaned or non-positive.}
+
+\item{run_variance}{Cross-run heteroscedasticity handling within each visit.
+\code{"auto"} (default) estimates each run's relative residual variance from
+the common whitened union of candidate task designs (pooled across valid
+mask voxels as the median per-voxel log-variance ratio with positive-part
+Empirical-Bayes shrinkage toward homoscedasticity) and applies
+inverse-variance GLS precision weights (\eqn{\sigma_r^2 = \sigma^2 / w_r},
+normalized so \eqn{\prod_r w_r^{\mathrm{df}_r / \sum \mathrm{df}} = 1} with
+exact fold Jacobians \eqn{\frac{1}{2}\mathrm{df}_f \log w_f}) whenever the
+shrunk run-to-run variance ratio is at least 1.15; homoscedastic visits
+remain equally weighted. \code{"weighted"} always applies the shrunk
+inverse-variance precision weights, and \code{"equal"} enforces equal
+run variance (\eqn{w_r = 1}).}
 
 \item{on_error}{Stop at incomplete input (default) or exclude the participant
 and record the failed visit and reason for every candidate.}
