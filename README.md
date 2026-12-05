@@ -4,7 +4,7 @@
 
 The package is built around a single analysis object, usually called `gpa`, that stores the input tables, model specifications, output locations, backend choices, scheduler settings, and job-tracking state for one analysis.
 
-Current package version: `0.5-1`.
+Current package version: `0.5-2`.
 
 ## Why this package exists
 
@@ -386,6 +386,7 @@ The pkgdown site is the primary documentation entry point:
 - [Pipeline diagnosis](https://hallquistlab.github.io/fmri.pipeline/articles/diagnosis.html)
 - [Familywise error correction](https://hallquistlab.github.io/fmri.pipeline/articles/fwe.html)
 - [Beta extraction from masks and atlases](https://hallquistlab.github.io/fmri.pipeline/articles/beta-extraction.html)
+- [Comparing level-1 task models](https://hallquistlab.github.io/fmri.pipeline/articles/model-selection.html)
 - [Reference index](https://hallquistlab.github.io/fmri.pipeline/reference/index.html)
 
 MEDuSA deconvolution, event-locked alignment, and multilevel trajectory modeling (`mixed_by`, `jlmer`, `meta_mixed_by`) now live in the standalone [`medusa`](https://github.com/HallquistLab/medusa) package. Legacy pre-0.4-1 MEDuSA entry points in `fmri.pipeline` emit deprecation warnings and forward to `medusa` when installed.
