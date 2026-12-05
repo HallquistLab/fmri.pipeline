@@ -1,0 +1,48 @@
+---
+title: "Comparing level-1 task models"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Comparing level-1 task models}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+Suppose two clock models differ in how they represent prediction error. To choose one for a sample, compare how well each participant's fitted task effects predict another run. To estimate how often each model accounts for the observed data in the population, use random-effects Bayesian model selection on a defined spatial outcome.
+
+## Compare named designs
+
+Build and finalize the GPA as usual. Choose models with the same AFNI or preconvolved FSL L1 backend. The scorer uses the recorded BOLD inputs, pipeline-convolved task columns, run confounds and retained observations from L1 setup. It can run before native estimation. Native SPM condition designs, FEAT-internal transformations and native FILM/REML covariance estimates lie outside this refit's scope.
+
+```{r, eval=FALSE}
+models <- c("clock", "clock_signed_rpe", "clock_unsigned_rpe")
+gpa <- setup_l1_models(gpa, l1_model_names = models)
+
+set.seed(43)
+cmp <- compare_l1_models(gpa, models,
+  mask_file = "striatum_atlas.nii.gz", reference = "clock",
+  weighting = "parcel", bms = "roi_mean", nested = TRUE)
+cmp$group
+cmp$subject
+plot(cmp)
+cmp$bms[["1"]]$models
+oro.nifti::writeNIfTI(cmp$maps$clock_signed_rpe, "signed_rpe_delta")
+saveRDS(cmp, "clock_model_comparison.rds")
+```
+
+Use an independently defined mask in a common registered space. A binary mask weights its voxels equally. With a labeled atlas, parcel weighting gives each positive label the same total weight. The group delta measures the model's gain over the reference in nats per retained volume, averaged within that spatial target and then equally across participants. Larger values indicate better prediction. The interval resamples participants with all their visits and models together. Predictive R-squared compares held-out squared error with a nuisance-only prediction. Negative values indicate worse prediction than that baseline.
+
+## What gets fitted
+
+Each fold holds out a complete run within its visit. The scorer applies the same stationary AR(1) transform to BOLD, task and nuisance columns. Specify a per-TR correlation with `rho`; the default of zero assumes temporal independence. Censor gaps use their actual spacing. Run intercepts, polynomial drift (linear by default), optional cosine high-pass terms and supplied confounds have run-specific coefficients. An orthogonal projection removes their span from both the response and the task design. The predicted outcome is the nuisance-adjusted time series. The held-out run contributes no task coefficients or noise scale to its training posterior. Choose noise and filtering settings before comparing models, with attention to filtering already applied to the BOLD inputs or convolved columns.
+
+The remaining GLM uses a common scale prior proportional to the inverse variance. Conditional on that variance, task coefficients have a zero-mean normal prior with covariance proportional to the inverse full-design cross-product (Zellner's g-prior). By default, g equals the visit's remaining observation count. This prior can use the known task schedule in all runs. All fits for a visit use the same g. The difference between the full and training log marginal likelihoods gives the joint held-out log predictive density. This is a design-conditional predictive score. A sum across overlapping training folds has a different interpretation from the full-data marginal likelihood.
+
+The default requires two or more runs per visit. For a single run, set `single_run_gap` explicitly to discard a central gap and score the two contiguous blocks separately. Choose a gap adequate for the task's hemodynamic and noise dependence. The calculation treats the two blocks as independent after that separation. Inspect `folds` and `audit` for fold identities, retained image indices, regressors, nuisance and censor files, and the prior multiplier used. A missing candidate or rank-deficient training design raises an error. Setting `on_error = "exclude"` drops the affected participant across the entire comparison and records the failed visit.
+
+## Interpret group Bayesian results
+
+Each positive mask label defines one ROI-mean BOLD time series in `bms = "roi_mean"`. For each model and visit the scorer computes its full-data log Bayes factor against the reference. Independent visits contribute additive log evidence under the assumption that a participant's model identity stays fixed and their coefficients and scale can differ by visit. Each participant enters the population analysis once. The ROI-mean analysis is sensitive to effects that survive spatial averaging. With `bms = "voxelwise"`, each voxel receives a separate population analysis on the common grid. This option can be computationally expensive for a whole-brain mask.
+
+The reported frequency is the estimated population proportion for each model conditional on the heterogeneous-frequency model. Its interval is a marginal 95% credible interval. The protected exceedance probability describes how likely the model is to be the most prevalent, accounting for the Bayesian omnibus risk of equal model frequencies. Assignment probabilities describe support for each model in each participant. The global spatial average used for ranking has no role in this evidence calculation. You can also pass an external participant-by-model log-evidence matrix for one outcome to `l1_model_bms()`. [Stephan et al. (2009)](https://doi.org/10.1016/j.neuroimage.2009.03.025) · [Rigoux et al. (2014)](https://doi.org/10.1016/j.neuroimage.2013.08.065)
+
+For nested extensions, `nested = TRUE` returns within-visit, in-sample incremental R-squared, partial F and degrees of freedom against the reference. The group difference maps show held-out predictive improvement for both nested and non-nested candidates. For the related MACS approach to cross-validated Bayesian selection of SPM GLMs, see [Soch et al. (2016)](https://doi.org/10.1016/j.neuroimage.2016.07.047).
