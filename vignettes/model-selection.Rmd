@@ -21,8 +21,8 @@ set.seed(43)
 cmp <- compare_l1_models(gpa, models,
   mask_file = "striatum_atlas.nii.gz", reference = "clock",
   weighting = "parcel", bms = "roi_mean", nested = TRUE)
-cmp$group
-cmp$subject
+print(cmp)
+summary(cmp)
 plot(cmp)
 cmp$bms[["1"]]$models
 oro.nifti::writeNIfTI(cmp$maps$clock_signed_rpe, "signed_rpe_delta")
@@ -42,7 +42,7 @@ The remaining GLM uses a common scale prior proportional to the inverse variance
 - `"hyper_gn"`: The Liang et al. (2008) hyper-$g/n$ prior ($a = 3$), providing a lighter-tailed adaptive shrinkage alternative to fixed $g = \text{df}$.
 - `"cvlme"`: Cross-validated log model evidence following the MACS framework ([Soch et al., 2016](https://doi.org/10.1016/j.neuroimage.2016.07.047)), using a non-informative Normal-Gamma base prior so each fold's training posterior serves as the empirical prior for the held-out run. Fold out-of-sample log model evidences are summed across runs to form visit-level `cvLME` for `cvBMS`.
 
-The default requires two or more runs per visit. For a single run, set `single_run_gap` explicitly to discard a central gap and score the two contiguous blocks separately. Choose a gap adequate for the task's hemodynamic and noise dependence. The calculation treats the two blocks as independent after that separation. Inspect `folds` and `audit` for fold identities, retained image indices, regressors, nuisance and censor files, and the prior multiplier used. A missing candidate or rank-deficient training design raises an error. Setting `on_error = "exclude"` drops the affected participant across the entire comparison and records the failed visit.
+The default requires two or more runs per visit. Because the comparison shares a single set of task slopes across runs within a visit, genuine run-to-run multiplicative scanner gain shifts can bias cross-run prediction if unaddressed, whereas data entering `compare_l1_models()` have often already been percent-signal-change or grand-mean scaled (or demeaned) during postprocessing. By default, `scale_runs = "auto"` inspects each run's positive mask median and gap-free high-frequency noise scale and only applies run-level grand-mean alignment when both baseline and noise scale shift multiplicatively together—leaving already-scaled, demeaned, single-run, or purely additively shifted data untouched. Use `scale_runs = "none"` to disable run rescaling unconditionally, `"grand_mean"` to normalize each run's positive mask median to 10,000, or `"psc"` to scale positive-baseline voxels to percent signal change (failing safely on demeaned inputs). For a single run, set `single_run_gap` explicitly to discard a central gap and score the two contiguous blocks separately. Choose a gap adequate for the task's hemodynamic and noise dependence. The calculation treats the two blocks as independent after that separation. Inspect `folds`, `audit` (including per-visit `$scaling`), or `summary(cmp)` for fold identities, retained image indices, regressors, nuisance and censor files, run-scaling diagnostics, and the prior multiplier used. A missing candidate or rank-deficient training design raises an error. Setting `on_error = "exclude"` drops the affected participant across the entire comparison and records the failed visit.
 
 ## Interpret group Bayesian results
 

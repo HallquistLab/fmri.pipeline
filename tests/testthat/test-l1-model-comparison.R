@@ -587,3 +587,180 @@ test_that("C++ voxelwise RFX-BMS matches single-outcome BMS and handles partial 
   expect_equal(sum(fs$models$exceedance), 1, tolerance = 1e-10)
   expect_gt(fs$models$exceedance[2L], 0.9999)
 })
+
+test_that("scale_runs handles already-scaled, demeaned, additive-offset, and multiplicative-gain BOLD safely", {
+  # 1. Pure additive offset (+150*i in default fixture) is left untouched by "auto"
+  f_add <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  m_add_auto <- compare_l1_models(f_add$gpa, c("base", "signal"), f_add$mask, rho = 0,
+                                  bms = "roi_mean", bootstrap = 0L, scale_runs = "auto")
+  m_add_none <- compare_l1_models(f_add$gpa, c("base", "signal"), f_add$mask, rho = 0,
+                                  bms = "roi_mean", bootstrap = 0L, scale_runs = "none")
+  expect_equal(m_add_auto$settings$scale_runs, "auto")
+  expect_equal(m_add_auto$audit$A[["1"]]$scaling$applied, "none_additive_offset")
+  expect_equal(m_add_auto$group$delta, m_add_none$group$delta, tolerance = 1e-12)
+  expect_equal(m_add_auto$group$predictive_r2, m_add_none$group$predictive_r2, tolerance = 1e-12)
+
+  # Helper to rewrite all runs in a fixture with a transform f(arr, run_idx)
+  rewrite_runs <- function(gpa, fn) {
+    for (r in seq_len(nrow(gpa$run_data))) {
+      img <- gpa$run_data$run_nifti[r]
+      rn <- gpa$run_data$run_number[r]
+      arr <- as.array(RNifti::readNifti(img))
+      hdr <- RNifti::niftiHeader(img)
+      arr2 <- fn(arr, rn)
+      RNifti::writeNifti(RNifti::asNifti(arr2, reference = hdr), img)
+    }
+  }
+
+  # 2. Already-scaled BOLD (e.g., PSC ~ 100 across runs) is left untouched by "auto"
+  f_psc <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  rewrite_runs(f_psc$gpa, function(arr, rn) {
+    # Remove fixture's +150*i offset, center at 100 (PSC-like), preserving censor spike at t=3
+    offset <- if (rn == 2L) 150 else 300
+    out <- arr - offset + 100
+    out[, , , 3L] <- 1e6
+    out
+  })
+  m_psc_auto <- compare_l1_models(f_psc$gpa, c("base", "signal"), f_psc$mask, rho = 0,
+                                  bootstrap = 0L, scale_runs = "auto")
+  m_psc_none <- compare_l1_models(f_psc$gpa, c("base", "signal"), f_psc$mask, rho = 0,
+                                  bootstrap = 0L, scale_runs = "none")
+  expect_equal(m_psc_auto$audit$A[["1"]]$scaling$applied, "none_already_scaled")
+  expect_equal(m_psc_auto$audit$A[["1"]]$scaling$runs$scale_factor, c(1, 1))
+  expect_equal(m_psc_auto$group$delta, m_psc_none$group$delta, tolerance = 1e-12)
+
+  # 3. Genuine multiplicative scanner gain shift (Run 4 scaled by 2.5x) is detected and corrected
+  f_ref <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  rewrite_runs(f_ref$gpa, function(arr, rn) {
+    offset <- if (rn == 2L) 150 else 300
+    out <- (arr - offset) + 1000
+    out[, , , 3L] <- 1e6
+    out
+  })
+  m_ref <- compare_l1_models(f_ref$gpa, c("base", "signal"), f_ref$mask, rho = 0,
+                             bms = "roi_mean", bootstrap = 0L, scale_runs = "none")
+
+  f_gain <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  rewrite_runs(f_gain$gpa, function(arr, rn) {
+    offset <- if (rn == 2L) 150 else 300
+    gain <- if (rn == 2L) 1 else 2.5
+    out <- gain * ((arr - offset) + 1000)
+    out[, , , 3L] <- 1e6
+    out
+  })
+  m_gain_none <- compare_l1_models(f_gain$gpa, c("base", "signal"), f_gain$mask, rho = 0,
+                                   bms = "roi_mean", bootstrap = 0L, scale_runs = "none")
+  m_gain_auto <- compare_l1_models(f_gain$gpa, c("base", "signal"), f_gain$mask, rho = 0,
+                                   bms = "roi_mean", bootstrap = 0L, scale_runs = "auto")
+  m_gain_gm <- compare_l1_models(f_gain$gpa, c("base", "signal"), f_gain$mask, rho = 0,
+                                 bms = "roi_mean", bootstrap = 0L, scale_runs = "grand_mean")
+  expect_equal(m_gain_auto$audit$A[["1"]]$scaling$applied, "auto_grand_mean")
+  expect_equal(m_gain_gm$audit$A[["1"]]$scaling$applied, "grand_mean")
+  # Auto and grand_mean both recover the unshifted reference scores almost identically,
+  # and clearly beat unscaled scoring when a 2.5x gain shift is present.
+  expect_equal(m_gain_auto$group$delta, m_ref$group$delta, tolerance = 1e-4)
+  expect_equal(m_gain_gm$group$delta, m_ref$group$delta, tolerance = 1e-4)
+  expect_equal(m_gain_auto$group$predictive_r2, m_ref$group$predictive_r2, tolerance = 1e-4)
+  expect_gt(m_gain_auto$group$predictive_r2[m_gain_auto$group$model == "signal"],
+            m_gain_none$group$predictive_r2[m_gain_none$group$model == "signal"] + 0.05)
+
+  # 4. Demeaned / zero-mean BOLD is left untouched by "auto", and rejected by explicit "grand_mean" / "psc"
+  f_zero <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  rewrite_runs(f_zero$gpa, function(arr, rn) {
+    offset <- if (rn == 2L) 150 else 300
+    out <- arr - offset
+    out[, , , 3L] <- 1e6
+    out
+  })
+  m_zero_auto <- compare_l1_models(f_zero$gpa, c("base", "signal"), f_zero$mask, rho = 0,
+                                   bootstrap = 0L, scale_runs = "auto")
+  expect_equal(m_zero_auto$audit$A[["1"]]$scaling$applied, "none_non_positive_baseline")
+  expect_error(
+    compare_l1_models(f_zero$gpa, c("base", "signal"), f_zero$mask, rho = 0,
+                      bootstrap = 0L, scale_runs = "grand_mean"),
+    "non-positive or appears demeaned"
+  )
+  expect_error(
+    compare_l1_models(f_zero$gpa, c("base", "signal"), f_zero$mask, rho = 0,
+                      bootstrap = 0L, scale_runs = "psc"),
+    "non-positive or appears demeaned"
+  )
+
+  # 5. Explicit "psc" succeeds on positive-baseline BOLD and drops/errors on a single non-positive voxel
+  m_psc_explicit <- compare_l1_models(f_gain$gpa, c("base", "signal"), f_gain$mask, rho = 0,
+                                      bms = "roi_mean", bootstrap = 0L, scale_runs = "psc")
+  expect_equal(m_psc_explicit$audit$A[["1"]]$scaling$applied, "psc")
+  expect_equal(m_psc_explicit$group$delta, m_ref$group$delta, tolerance = 2e-3)
+
+  # Make voxel 2 have negative mean in A's run 4 while still having non-zero variance
+  img_a4 <- f_ref$gpa$run_data$run_nifti[f_ref$gpa$run_data$id == "A" & f_ref$gpa$run_data$run_number == 4L]
+  arr_a4 <- as.array(RNifti::readNifti(img_a4))
+  arr_a4[2, 1, 1, -3L] <- arr_a4[2, 1, 1, -3L] - 1010
+  RNifti::writeNifti(RNifti::asNifti(arr_a4, reference = RNifti::niftiHeader(img_a4)), img_a4)
+  expect_error(
+    compare_l1_models(f_ref$gpa, c("base", "signal"), f_ref$mask, rho = 0,
+                      bootstrap = 0L, scale_runs = "psc", constant_voxels = "error"),
+    "Non-positive voxel baseline"
+  )
+  expect_warning(
+    m_psc_drop <- compare_l1_models(f_ref$gpa, c("base", "signal"), f_ref$mask, rho = 0,
+                                    bootstrap = 0L, scale_runs = "psc", constant_voxels = "drop"),
+    "mask_audit"
+  )
+  expect_equal(as.numeric(m_psc_drop$coverage)[1:3], c(1, 0.5, 1))
+  expect_warning(
+    m_psc_int <- compare_l1_models(f_ref$gpa, c("base", "signal"), f_ref$mask, rho = 0,
+                                   bootstrap = 0L, scale_runs = "psc", constant_voxels = "intersect"),
+    "via intersection"
+  )
+  expect_equal(as.numeric(m_psc_int$coverage)[1:3], c(1, 0, 1))
+})
+
+test_that("print() and summary() methods format l1_model_comparison objects cleanly", {
+  f <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  m_roi <- compare_l1_models(f$gpa, c("base", "signal", "noise"), f$mask,
+                             weighting = "parcel", bms = "roi_mean",
+                             nested = TRUE, bootstrap = 20L)
+
+  out_print <- capture.output(ret_print <- print(m_roi))
+  expect_identical(ret_print, m_roi)
+  expect_true(any(grepl("<l1_model_comparison>", out_print, fixed = TRUE)))
+  expect_true(any(grepl("Group ranking", out_print, fixed = TRUE)))
+  expect_true(any(grepl("BMS \\(roi_mean\\)", out_print)))
+  expect_true(any(grepl("signal", out_print, fixed = TRUE)))
+
+  s_roi <- summary(m_roi)
+  expect_s3_class(s_roi, "summary.l1_model_comparison")
+  expect_equal(s_roi$overview$n_participants, 2L)
+  expect_equal(s_roi$overview$n_visits, 2L)
+  expect_true(is.data.frame(s_roi$subject_wins))
+  expect_equal(sum(s_roi$subject_wins$wins), 2L)
+  expect_true(is.list(s_roi$noise))
+  expect_true(is.finite(s_roi$noise$rho_median))
+  expect_true(is.data.frame(s_roi$scaling))
+  expect_true(is.data.frame(s_roi$bms))
+  expect_equal(nrow(s_roi$bms), 2L)
+
+  out_sum <- capture.output(ret_sum <- print(s_roi))
+  expect_identical(ret_sum, s_roi)
+  expect_true(any(grepl("Level-1 Model Comparison Summary", out_sum, fixed = TRUE)))
+  expect_true(any(grepl("win_rate", out_sum, fixed = TRUE)))
+  expect_true(any(grepl("Run scaling across visits:", out_sum, fixed = TRUE)))
+  expect_true(any(grepl("Temporal autocorrelation", out_sum, fixed = TRUE)))
+  expect_true(any(grepl("Random-effects BMS \\(roi_mean\\):", out_sum)))
+
+  # Voxelwise BMS + bms = "none" summaries
+  m_vox <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                             bms = "voxelwise", bootstrap = 0L)
+  s_vox <- summary(m_vox)
+  out_vox <- capture.output(print(s_vox))
+  expect_true(any(grepl("Random-effects BMS \\(voxelwise", out_vox)))
+  expect_true(is.list(s_vox$bms))
+  expect_equal(s_vox$bms$finite_voxels, 3L)
+
+  m_none <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                              bms = "none", bootstrap = 0L)
+  out_none <- capture.output(print(m_none))
+  expect_false(any(grepl("^BMS ", out_none)))
+  expect_null(summary(m_none)$bms)
+})

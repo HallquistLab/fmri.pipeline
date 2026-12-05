@@ -75,11 +75,131 @@ comparison_noise_table <- function(strata) {
   }))
 }
 
+comparison_run_scale_stats <- function(image, slices, positions) {
+  n_vox <- length(positions)
+  n_obs <- length(slices)
+  offset_img <- (as.double(slices) - 1) * prod(dim(image)[1:3])
+  chunks <- split(seq_len(n_vox), ceiling(seq_len(n_vox) / 2048))
+  mu <- rep(NA_real_, n_vox)
+  d2_sd <- rep(NA_real_, n_vox)
+  tri_idx <- if (n_obs >= 3L) which((slices[3L:n_obs] - slices[1L:(n_obs - 2L)]) == 2L) else integer(0)
+  pair_idx <- if (!length(tri_idx) && n_obs >= 2L) which((slices[2L:n_obs] - slices[1L:(n_obs - 1L)]) == 1L) else integer(0)
+  for (chunk in chunks) {
+    idx <- as.vector(outer(positions[chunk], offset_img, "+"))
+    if (max(idx) > .Machine$integer.max) stop("Image exceeds RNifti's linear indexing range.")
+    y <- matrix(image[idx], nrow = n_obs, byrow = TRUE)
+    ok_fin <- colSums(!is.finite(y)) == 0L
+    if (!any(ok_fin)) next
+    y_ok <- y[, ok_fin, drop = FALSE]
+    m_c <- colMeans(y_ok)
+    # High-frequency scale invariant to additive offsets and slow drift/HRF.
+    s_c <- if (length(tri_idx) >= 4L) {
+      d2 <- y_ok[tri_idx + 2L, , drop = FALSE] - 2 * y_ok[tri_idx + 1L, , drop = FALSE] +
+        y_ok[tri_idx, , drop = FALSE]
+      sqrt(colMeans(d2 ^ 2) / 6)
+    } else if (length(pair_idx) >= 4L) {
+      d1 <- y_ok[pair_idx + 1L, , drop = FALSE] - y_ok[pair_idx, , drop = FALSE]
+      sqrt(colMeans(d1 ^ 2) / 2)
+    } else {
+      sqrt(pmax(colMeans(sweep(y_ok, 2L, m_c, "-") ^ 2), 0))
+    }
+    ok_var <- is.finite(s_c) & s_c > 0
+    if (any(ok_var)) {
+      hit <- chunk[ok_fin][ok_var]
+      mu[hit] <- m_c[ok_var]
+      d2_sd[hit] <- s_c[ok_var]
+    }
+  }
+  valid <- is.finite(mu) & is.finite(d2_sd) & d2_sd > 0
+  if (!any(valid)) {
+    return(list(mu = mu, pos_frac = 0, run_med = NA_real_, run_d2_sd = NA_real_, run_tsnr = 0))
+  }
+  mu_v <- mu[valid]
+  sd_v <- d2_sd[valid]
+  pos <- mu_v > 0
+  list(
+    mu = mu,
+    pos_frac = mean(pos),
+    run_med = if (any(pos)) stats::median(mu_v[pos]) else NA_real_,
+    run_d2_sd = stats::median(sd_v),
+    run_tsnr = stats::median(mu_v / pmax(sd_v, 1e-12))
+  )
+}
+
+comparison_resolve_scaling <- function(run_stats, scale_runs, constant_voxels) {
+  n_runs <- length(run_stats)
+  if (scale_runs == "none") {
+    return(list(requested = "none", applied = "none", run_factors = rep(1, n_runs),
+                voxel_scales = NULL, summary = NULL))
+  }
+  pos_frac <- vapply(run_stats, `[[`, numeric(1), "pos_frac")
+  run_med <- vapply(run_stats, `[[`, numeric(1), "run_med")
+  run_sd <- vapply(run_stats, `[[`, numeric(1), "run_d2_sd")
+  run_tsnr <- vapply(run_stats, `[[`, numeric(1), "run_tsnr")
+
+  positive_ok <- all(pos_frac > 0.5 & is.finite(run_med) & run_med > 0 & run_tsnr >= 2)
+  if (scale_runs %in% c("grand_mean", "psc") && !positive_ok) {
+    stop("Cannot apply ", scale_runs, " scaling: BOLD baseline is non-positive or appears demeaned. ",
+         "Use scale_runs = \"none\" or \"auto\".")
+  }
+
+  run_factors <- rep(1, n_runs)
+  voxel_scales <- NULL
+  if (scale_runs == "grand_mean") {
+    run_factors <- 10000 / run_med
+    applied <- "grand_mean"
+  } else if (scale_runs == "psc") {
+    voxel_scales <- lapply(run_stats, function(st) {
+      sc <- ifelse(is.finite(st$mu) & st$mu > 0, 100 / st$mu, NA_real_)
+      if (constant_voxels == "error" && any(!is.finite(sc))) {
+        stop("Non-positive voxel baseline inside the comparison mask for psc scaling.")
+      }
+      sc
+    })
+    run_factors <- 100 / run_med
+    applied <- "psc"
+  } else {
+    # scale_runs == "auto": only rescale when a genuine multiplicative gain shift
+    # across runs is present (both baseline median and high-frequency SD scale together).
+    if (n_runs < 2L) {
+      applied <- "none_single_run"
+    } else if (!all(pos_frac >= 0.9 & is.finite(run_med) & run_med > 0 & run_tsnr >= 5)) {
+      applied <- "none_non_positive_baseline"
+    } else {
+      med_spread <- max(run_med) / min(run_med)
+      sd_spread <- max(run_sd) / min(run_sd)
+      if (med_spread < 1.05) {
+        applied <- "none_already_scaled"
+      } else {
+        var_raw <- stats::var(log(run_sd))
+        var_adj <- stats::var(log(run_sd / run_med))
+        if (sd_spread >= 1.05 && is.finite(var_raw) && var_raw > 0 && var_adj < 0.5 * var_raw) {
+          target_med <- stats::median(run_med)
+          run_factors <- target_med / run_med
+          applied <- "auto_grand_mean"
+        } else {
+          applied <- "none_additive_offset"
+        }
+      }
+    }
+  }
+  summary_df <- data.frame(
+    run_index = seq_len(n_runs),
+    median_baseline = run_med,
+    highfreq_sd = run_sd,
+    median_tsnr = run_tsnr,
+    scale_factor = run_factors,
+    row.names = NULL
+  )
+  list(requested = scale_runs, applied = applied, run_factors = run_factors,
+       voxel_scales = voxel_scales, summary = summary_df)
+}
+
 # Read one run at a time and bound the number of voxel time series converted
 # to double at once. Keep only cross-products after each block.
 comparison_image_stats <- function(image, slices, x, z, positions, labels, rho, roi_mean,
                                    tr = NA_real_, constant_voxels = "error",
-                                   allowed_voxels = NULL) {
+                                   allowed_voxels = NULL, vox_scale = NULL) {
   parcels <- sort(unique(labels))
   region <- match(labels, parcels)
   n_vox <- length(positions)
@@ -95,6 +215,13 @@ comparison_image_stats <- function(image, slices, x, z, positions, labels, rho, 
     idx <- as.vector(outer(positions[vox_idx], offset_img, "+"))
     if (max(idx) > .Machine$integer.max) stop("Image exceeds RNifti's linear indexing range.")
     y <- matrix(image[idx], nrow = n_obs, byrow = TRUE)
+    if (!is.null(vox_scale)) {
+      if (length(vox_scale) == 1L) {
+        if (vox_scale != 1) y <- y * vox_scale
+      } else {
+        y <- sweep(y, 2L, vox_scale[vox_idx], "*")
+      }
+    }
     if (strict && any(!is.finite(y))) stop("Non-finite BOLD value inside the fixed mask.")
     y
   }
@@ -285,7 +412,8 @@ comparison_run_nuisance <- function(nuisance, times, drift, n, tr, high_pass_sec
 # Lightweight pre-scan for constant_voxels = "intersect": find mask voxels that
 # are finite and non-constant (positive post-nuisance variance) in every run/block.
 comparison_visit_valid_voxels <- function(gpa, id, session, models, backend, target, drift,
-                                          censor_column, single_run_gap, high_pass_seconds) {
+                                          censor_column, single_run_gap, high_pass_seconds,
+                                          scale_runs = "auto") {
   setup <- comparison_visit_setup(gpa, id, session, models, backend)
   metadata <- setup$metadata
   info <- setup$info
@@ -307,6 +435,11 @@ comparison_visit_valid_voxels <- function(gpa, id, session, models, backend, tar
     if (ncol(censor) && (ncol(censor) != 1L || any(!censor %in% 0:1))) stop("Expected binary censor vector.")
     keep <- if (ncol(censor)) censor[, 1L] == 1 else rep(TRUE, n)
     blocks <- comparison_blocks(n, keep, nrow(info) == 1L, single_run_gap)
+    if (scale_runs == "psc") {
+      all_slices <- sort(unique(unlist(blocks))) + offset
+      st <- comparison_run_scale_stats(image, all_slices, target$positions)
+      valid <- valid & is.finite(st$mu) & st$mu > 0
+    }
     for (j in seq_along(blocks)) {
       times <- blocks[[j]]
       z <- comparison_run_nuisance(nuisance, times, drift, n, info$tr[i], high_pass_seconds)
@@ -336,7 +469,8 @@ comparison_visit_valid_voxels <- function(gpa, id, session, models, backend, tar
 
 comparison_visit <- function(gpa, id, session, models, backend, target, rho, drift,
                              censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
-                             evidence_method = "uip", constant_voxels = "drop", weighting = "voxel") {
+                             evidence_method = "uip", constant_voxels = "drop", weighting = "voxel",
+                             scale_runs = "auto") {
   setup <- comparison_visit_setup(gpa, id, session, models, backend)
   metadata <- setup$metadata
   caches <- setup$caches
@@ -344,36 +478,68 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
   regressor_names <- stats::setNames(lapply(caches, "[[", "regressors"), models)
   model_index <- rep(seq_along(models), lengths(regressor_names))
   cols <- unname(split(seq_along(model_index), factor(model_index, levels = seq_along(models))))
-  runs <- list()
-  audit <- list()
-  block_specs <- list()
+
+  # Prepare per-run metadata/blocks and resolve multiplicative run scaling before scoring.
+  run_prep <- vector("list", nrow(info))
+  run_scale_stats <- vector("list", nrow(info))
   for (i in seq_len(nrow(info))) {
-    image <- RNifti::readNifti(info$image[i], internal = TRUE)
-    geometry <- roi_image_geometry(image)
+    if (scale_runs == "none") {
+      header_i <- RNifti::niftiHeader(info$image[i])
+      geometry <- roi_image_geometry(info$image[i])
+      ndim <- as.integer(header_i$dim[1L])
+      image <- NULL
+    } else {
+      image <- RNifti::readNifti(info$image[i], internal = TRUE)
+      geometry <- roi_image_geometry(image)
+      ndim <- length(dim(image))
+    }
     actual <- geometry$volumes
     validate_roi_geometry(target$geometry, geometry, target$path, info$image[i], single_volume = FALSE)
     n <- info$volumes[i]
     drop <- info$drop[i]
     offset <- actual - n
-    if (length(dim(image)) != 4L || !offset %in% c(0, drop)) stop("Unexpected BOLD dimensions: ", info$image[i])
+    if (ndim != 4L || !offset %in% c(0, drop)) stop("Unexpected BOLD dimensions: ", info$image[i])
     nuisance <- comparison_aux(info$confounds[i], n, drop, "confound")
     censor_file <- if (!is.null(censor_column)) metadata[[censor_column]][i]
     censor <- comparison_aux(censor_file, n, drop, "censor")
     if (ncol(censor) && (ncol(censor) != 1L || any(!censor %in% 0:1))) stop("Expected binary censor vector.")
     keep <- if (ncol(censor)) censor[, 1L] == 1 else rep(TRUE, n)
     blocks <- comparison_blocks(n, keep, nrow(info) == 1L, single_run_gap)
-    x <- do.call(cbind, lapply(caches, function(c) c$x[[i]]))
-    for (j in seq_along(blocks)) {
-      times <- blocks[[j]]
-      z <- comparison_run_nuisance(nuisance, times, drift, n, info$tr[i], high_pass_seconds)
-      name <- if (length(blocks) == 1L) as.character(info$run[i]) else paste(info$run[i], j, sep = ".")
-      runs[[name]] <- comparison_image_stats(image, times + offset, x[times, , drop = FALSE], z,
+    if (scale_runs != "none") {
+      all_slices <- sort(unique(unlist(blocks))) + offset
+      run_scale_stats[[i]] <- comparison_run_scale_stats(image, all_slices, target$positions)
+    }
+    run_prep[[i]] <- list(n = n, offset = offset, nuisance = nuisance, censor_file = censor_file,
+                          blocks = blocks, x = do.call(cbind, lapply(caches, function(c) c$x[[i]])))
+  }
+  scaling <- comparison_resolve_scaling(run_scale_stats, scale_runs, constant_voxels)
+  if (!is.null(scaling$summary)) scaling$summary$run <- info$run
+
+  runs <- list()
+  audit <- list()
+  block_specs <- list()
+  for (i in seq_len(nrow(info))) {
+    rp <- run_prep[[i]]
+    image <- RNifti::readNifti(info$image[i], internal = TRUE)
+    vox_scale_i <- if (!is.null(scaling$voxel_scales)) {
+      scaling$voxel_scales[[i]]
+    } else if (scaling$run_factors[i] != 1) {
+      scaling$run_factors[i]
+    } else {
+      NULL
+    }
+    for (j in seq_along(rp$blocks)) {
+      times <- rp$blocks[[j]]
+      z <- comparison_run_nuisance(rp$nuisance, times, drift, rp$n, info$tr[i], high_pass_seconds)
+      name <- if (length(rp$blocks) == 1L) as.character(info$run[i]) else paste(info$run[i], j, sep = ".")
+      runs[[name]] <- comparison_image_stats(image, times + rp$offset, rp$x[times, , drop = FALSE], z,
         target$positions, target$labels, rho, bms == "roi_mean", tr = info$tr[i],
-        constant_voxels = constant_voxels)
-      block_specs[[name]] <- list(image_path = info$image[i], slices = times + offset,
-        x = x[times, , drop = FALSE], z = z, tr = info$tr[i])
-      audit[[name]] <- list(run = info$run[i], image = info$image[i], volumes = times + offset,
-        confounds = info$confounds[i], censor = censor_file,
+        constant_voxels = constant_voxels, vox_scale = vox_scale_i)
+      block_specs[[name]] <- list(image_path = info$image[i], slices = times + rp$offset,
+        x = rp$x[times, , drop = FALSE], z = z, tr = info$tr[i], vox_scale = vox_scale_i)
+      audit[[name]] <- list(run = info$run[i], image = info$image[i], volumes = times + rp$offset,
+        confounds = info$confounds[i], censor = rp$censor_file,
+        scale_factor = scaling$run_factors[i],
         noise = runs[[name]]$noise, roi_noise = runs[[name]]$roi_noise)
     }
   }
@@ -393,7 +559,8 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
         img <- RNifti::readNifti(sp$image_path, internal = TRUE)
         runs[[name]] <- comparison_image_stats(img, sp$slices, sp$x, sp$z,
           target$positions, target$labels, rho, TRUE, tr = sp$tr,
-          constant_voxels = constant_voxels, allowed_voxels = valid_vox)
+          constant_voxels = constant_voxels, allowed_voxels = valid_vox,
+          vox_scale = sp$vox_scale)
         audit[[name]]$noise <- runs[[name]]$noise
         audit[[name]]$roi_noise <- runs[[name]]$roi_noise
       }
@@ -520,5 +687,6 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
        audit = list(runs = audit, regressors = regressor_names,
          caches = vapply(caches, "[[", character(1), "file"),
          evidence = evidence_method, g = if (evidence_method == "uip") g_visit else NA_real_,
+         scaling = list(requested = scaling$requested, applied = scaling$applied, runs = scaling$summary),
          valid_voxels = sum(valid_vox), dropped_voxels = sum(!valid_vox)))
 }

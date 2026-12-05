@@ -3,6 +3,9 @@
 \name{compare_l1_models}
 \alias{compare_l1_models}
 \alias{plot.l1_model_comparison}
+\alias{print.l1_model_comparison}
+\alias{summary.l1_model_comparison}
+\alias{print.summary.l1_model_comparison}
 \title{Compare first-level task designs within and across participants}
 \usage{
 compare_l1_models(
@@ -22,10 +25,17 @@ compare_l1_models(
   nested = FALSE,
   high_pass_seconds = NULL,
   constant_voxels = c("drop", "intersect", "error"),
+  scale_runs = c("auto", "none", "grand_mean", "psc"),
   on_error = c("stop", "exclude")
 )
 
 \method{plot}{l1_model_comparison}(x, ...)
+
+\method{print}{l1_model_comparison}(x, digits = 4L, ...)
+
+\method{summary}{l1_model_comparison}(object, ...)
+
+\method{print}{summary.l1_model_comparison}(x, digits = 4L, ...)
 }
 \arguments{
 \item{gpa}{Pipeline configuration after L1 setup.}
@@ -92,12 +102,29 @@ eligible runs and restricts the entire comparison (including
 every run of every included participant. \code{"error"} fails closed at the
 first constant or non-finite voxel.}
 
+\item{scale_runs}{Multiplicative BOLD run scaling applied before noise
+estimation and model scoring. \code{"auto"} (default) checks whether runs
+within a visit share a common positive scale; already-scaled data (e.g.,
+percent signal change or grand-mean normalized), demeaned/zero-mean BOLD,
+and pure additive run offsets are left untouched, while genuine
+multiplicative scanner gain shifts across runs (where both baseline median
+and high-frequency noise SD shift together) are aligned to the visit's
+median run intensity. \code{"none"} disables scaling. \code{"grand_mean"}
+rescales each run's positive mask median to 10,000 (FEAT-style), and
+\code{"psc"} rescales each positive-baseline voxel in each run to mean 100
+(percent signal change). Explicit \code{"grand_mean"} and \code{"psc"} fail
+closed if BOLD baselines appear demeaned or non-positive.}
+
 \item{on_error}{Stop at incomplete input (default) or exclude the participant
 and record the failed visit and reason for every candidate.}
 
-\item{x}{An \code{l1_model_comparison} object returned by \code{compare_l1_models()}.}
+\item{x}{An \code{l1_model_comparison} (or \code{summary.l1_model_comparison}) object.}
 
 \item{...}{Unused; included for S3 generic compatibility.}
+
+\item{digits}{Number of decimal digits for formatted numeric output.}
+
+\item{object}{An \code{l1_model_comparison} object returned by \code{compare_l1_models()}.}
 }
 \value{
 A list of fold, subject and group tables, group mean predictive

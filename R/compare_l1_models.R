@@ -53,6 +53,18 @@
 #'   \code{bms = "roi_mean"}) to the common intersection of voxels valid across
 #'   every run of every included participant. \code{"error"} fails closed at the
 #'   first constant or non-finite voxel.
+#' @param scale_runs Multiplicative BOLD run scaling applied before noise
+#'   estimation and model scoring. \code{"auto"} (default) checks whether runs
+#'   within a visit share a common positive scale; already-scaled data (e.g.,
+#'   percent signal change or grand-mean normalized), demeaned/zero-mean BOLD,
+#'   and pure additive run offsets are left untouched, while genuine
+#'   multiplicative scanner gain shifts across runs (where both baseline median
+#'   and high-frequency noise SD shift together) are aligned to the visit's
+#'   median run intensity. \code{"none"} disables scaling. \code{"grand_mean"}
+#'   rescales each run's positive mask median to 10,000 (FEAT-style), and
+#'   \code{"psc"} rescales each positive-baseline voxel in each run to mean 100
+#'   (percent signal change). Explicit \code{"grand_mean"} and \code{"psc"} fail
+#'   closed if BOLD baselines appear demeaned or non-positive.
 #' @param on_error Stop at incomplete input (default) or exclude the participant
 #'   and record the failed visit and reason for every candidate.
 #' @return A list of fold, subject and group tables, group mean predictive
@@ -75,11 +87,13 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
                               rho = "estimate", drift = 1L, censor_column = NULL, g = NULL,
                               single_run_gap = NULL, bootstrap = 2000L, nested = FALSE, high_pass_seconds = NULL,
                               constant_voxels = c("drop", "intersect", "error"),
+                              scale_runs = c("auto", "none", "grand_mean", "psc"),
                               on_error = c("stop", "exclude")) {
   weighting <- match.arg(weighting)
   bms <- match.arg(bms)
   evidence <- match.arg(evidence)
   constant_voxels <- match.arg(constant_voxels)
+  scale_runs <- match.arg(scale_runs)
   on_error <- match.arg(on_error)
   models <- l1_model_names
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
@@ -173,7 +187,7 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
       p_valid <- list()
       for (session in sessions) {
         vv <- tryCatch(comparison_visit_valid_voxels(gpa, id, session, models, backend, target,
-            drift, censor_column, single_run_gap, high_pass_seconds), error = identity)
+            drift, censor_column, single_run_gap, high_pass_seconds, scale_runs = scale_runs), error = identity)
         if (inherits(vv, "error")) {
           reason <- conditionMessage(vv)
           if (on_error == "stop") stop("Participant ", id, ", session ", session, ": ", reason, call. = FALSE)
@@ -206,7 +220,8 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
     for (session in sessions) {
       v <- tryCatch(comparison_visit(gpa, id, session, models, backend, target, rho, drift,
           censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
-          evidence_method = evidence, constant_voxels = visit_policy, weighting = weighting),
+          evidence_method = evidence, constant_voxels = visit_policy, weighting = weighting,
+          scale_runs = scale_runs),
         error = identity)
       if (inherits(v, "error")) {
         reason <- conditionMessage(v)
@@ -272,11 +287,13 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
     settings = list(reference = reference, weighting = weighting, mask = target$path, backend = backend,
       bms = bms, evidence = evidence, rho = rho, drift = drift, high_pass_seconds = high_pass_seconds,
       g = g, nested = nested, bootstrap = bootstrap, censor_column = censor_column,
-      single_run_gap = single_run_gap, constant_voxels = constant_voxels)),
+      single_run_gap = single_run_gap, constant_voxels = constant_voxels, scale_runs = scale_runs)),
     class = "l1_model_comparison")
 }
 
-#' @param x An \code{l1_model_comparison} object returned by \code{compare_l1_models()}.
+#' @param x An \code{l1_model_comparison} (or \code{summary.l1_model_comparison}) object.
+#' @param object An \code{l1_model_comparison} object returned by \code{compare_l1_models()}.
+#' @param digits Number of decimal digits for formatted numeric output.
 #' @param ... Unused; included for S3 generic compatibility.
 #' @rdname compare_l1_models
 #' @export
@@ -287,6 +304,206 @@ plot.l1_model_comparison <- function(x, ...) {
     ggplot2::geom_hline(yintercept = 0, colour = "grey65") +
     ggplot2::geom_line(alpha = .4) + ggplot2::geom_point() +
     ggplot2::labs(x = "Level-1 model", y = paste("Nats per volume relative to", x$settings$reference))
+}
+
+#' @rdname compare_l1_models
+#' @export
+print.l1_model_comparison <- function(x, digits = 4L, ...) {
+  checkmate::assert_count(digits)
+  n_models <- nrow(x$group)
+  n_sub <- length(x$audit)
+  n_folds <- nrow(x$folds)
+  s <- x$settings
+  cat(sprintf("<l1_model_comparison> %d models | %d participant(s) | %d fold row(s)\n",
+              n_models, n_sub, n_folds))
+  cat(sprintf("  reference: %s | evidence: %s | rho: %s | scale_runs: %s | weighting: %s\n",
+              s$reference, s$evidence %||% "uip", as.character(s$rho),
+              s$scale_runs %||% "none", s$weighting))
+  if (!is.null(x$mask_audit)) {
+    ma <- x$mask_audit
+    cat(sprintf("  mask: %d/%d complete voxels (%d retained, policy: %s) | exclusions: %d\n",
+                ma$complete_voxels, ma$mask_voxels, ma$retained_voxels, ma$policy, nrow(x$exclusions)))
+  } else {
+    cat(sprintf("  exclusions: %d\n", nrow(x$exclusions)))
+  }
+  cat(sprintf("Group ranking (nats per volume relative to %s):\n", s$reference))
+  tbl <- x$group[, c("model", "participants", "delta", "lower", "upper", "predictive_r2"), drop = FALSE]
+  num_cols <- c("delta", "lower", "upper", "predictive_r2")
+  for (col in num_cols) tbl[[col]] <- round(tbl[[col]], digits)
+  print(tbl, row.names = FALSE)
+  if (!is.null(x$bms)) {
+    if (identical(s$bms, "roi_mean")) {
+      cat(sprintf("BMS (roi_mean): %d parcel(s) -- see summary(x) or x$bms\n", length(x$bms)))
+    } else if (identical(s$bms, "voxelwise")) {
+      n_bms <- sum(is.finite(as.numeric(x$bms$bor)))
+      cat(sprintf("BMS (voxelwise): %d finite voxel(s) -- see summary(x) or x$bms\n", n_bms))
+    }
+  }
+  invisible(x)
+}
+
+#' @rdname compare_l1_models
+#' @export
+summary.l1_model_comparison <- function(object, ...) {
+  s <- object$settings
+  models <- object$group$model
+  n_sub <- length(object$audit)
+  n_visits <- sum(lengths(object$audit))
+
+  # Per-participant win counts on held-out predictive score.
+  subj <- object$subject
+  ids <- unique(subj$id)
+  winners <- vapply(ids, function(id) {
+    rows <- subj[subj$id == id, , drop = FALSE]
+    rows$model[which.max(rows$score)]
+  }, character(1))
+  win_counts <- vapply(models, function(m) sum(winners == m), integer(1))
+  subject_wins <- data.frame(
+    model = models,
+    wins = unname(win_counts),
+    win_rate = unname(win_counts) / max(1L, length(ids)),
+    row.names = NULL
+  )
+
+  # Noise parameter summary across all runs/strata.
+  noise_tables <- unlist(lapply(object$audit, function(p_visits) {
+    unlist(lapply(p_visits, function(v) lapply(v$runs, `[[`, "noise")), recursive = FALSE)
+  }), recursive = FALSE)
+  noise_df <- if (length(noise_tables)) do.call(rbind, Filter(Negate(is.null), noise_tables)) else NULL
+  noise_summary <- if (!is.null(noise_df) && nrow(noise_df)) {
+    has_psi <- rowSums(abs(as.matrix(noise_df[, c("psi1", "psi2", "psi3", "psi4"), drop = FALSE]))) > 1e-10
+    list(
+      strata = nrow(noise_df),
+      rho_median = stats::median(noise_df$rho, na.rm = TRUE),
+      rho_range = range(noise_df$rho, na.rm = TRUE),
+      pct_with_psi = 100 * mean(has_psi, na.rm = TRUE)
+    )
+  } else NULL
+
+  # Run scaling summary across visits.
+  scale_applied <- unlist(lapply(object$audit, function(p_visits) {
+    vapply(p_visits, function(v) v$scaling$applied %||% "none", character(1))
+  }), use.names = FALSE)
+  scaling_summary <- if (length(scale_applied)) {
+    tab <- table(scale_applied)
+    data.frame(applied = names(tab), visits = as.integer(tab), row.names = NULL)
+  } else NULL
+
+  # BMS summary.
+  bms_summary <- NULL
+  if (!is.null(object$bms)) {
+    if (identical(s$bms, "roi_mean")) {
+      bms_summary <- do.call(rbind, lapply(names(object$bms), function(p_name) {
+        fit <- object$bms[[p_name]]
+        if (is.null(fit)) {
+          return(data.frame(parcel = p_name, top_model = NA_character_, frequency = NA_real_,
+            protected_exceedance = NA_real_, bor = NA_real_, participants = 0L, row.names = NULL))
+        }
+        top <- which.max(fit$models$protected_exceedance)
+        data.frame(
+          parcel = p_name,
+          top_model = fit$models$model[top],
+          frequency = fit$models$frequency[top],
+          protected_exceedance = fit$models$protected_exceedance[top],
+          bor = fit$bor,
+          participants = nrow(fit$assignment),
+          row.names = NULL
+        )
+      }))
+    } else if (identical(s$bms, "voxelwise")) {
+      bor_vals <- as.numeric(object$bms$bor)
+      ok <- is.finite(bor_vals)
+      pxp_mat <- do.call(cbind, lapply(models, function(m) as.numeric(object$bms$protected_exceedance[[m]])[ok]))
+      freq_mat <- do.call(cbind, lapply(models, function(m) as.numeric(object$bms$frequency[[m]])[ok]))
+      top_idx <- if (nrow(pxp_mat)) max.col(pxp_mat, ties.method = "first") else integer(0)
+      bms_tbl <- data.frame(
+        model = models,
+        mean_frequency = if (nrow(freq_mat)) colMeans(freq_mat) else rep(NA_real_, length(models)),
+        mean_pxp = if (nrow(pxp_mat)) colMeans(pxp_mat) else rep(NA_real_, length(models)),
+        voxels_top_pxp = vapply(seq_along(models), function(mi) sum(top_idx == mi), integer(1)),
+        voxels_pxp_gt_95 = if (nrow(pxp_mat)) colSums(pxp_mat > 0.95) else rep(0L, length(models)),
+        row.names = NULL
+      )
+      bms_summary <- list(
+        models = bms_tbl,
+        finite_voxels = sum(ok),
+        median_bor = if (any(ok)) stats::median(bor_vals[ok]) else NA_real_,
+        min_bor = if (any(ok)) min(bor_vals[ok]) else NA_real_
+      )
+    }
+  }
+
+  structure(list(
+    overview = list(n_models = length(models), n_participants = n_sub, n_visits = n_visits,
+                    n_folds = nrow(object$folds), n_exclusions = nrow(object$exclusions),
+                    settings = s),
+    group = object$group,
+    subject_wins = subject_wins,
+    noise = noise_summary,
+    scaling = scaling_summary,
+    mask = object$mask_audit,
+    bms = bms_summary,
+    exclusions = object$exclusions
+  ), class = "summary.l1_model_comparison")
+}
+
+#' @rdname compare_l1_models
+#' @export
+print.summary.l1_model_comparison <- function(x, digits = 4L, ...) {
+  checkmate::assert_count(digits)
+  ov <- x$overview
+  s <- ov$settings
+  cat(sprintf("Level-1 Model Comparison Summary (%d models, %d participant(s), %d visit(s), %d fold row(s))\n",
+              ov$n_models, ov$n_participants, ov$n_visits, ov$n_folds))
+  cat(sprintf("  reference: %s | evidence: %s | rho: %s | scale_runs: %s | weighting: %s | constant_voxels: %s\n",
+              s$reference, s$evidence %||% "uip", as.character(s$rho), s$scale_runs %||% "none",
+              s$weighting, s$constant_voxels %||% "drop"))
+
+  cat("\nGroup predictive ranking (nats per volume relative to ", s$reference, "):\n", sep = "")
+  gtbl <- merge(x$group, x$subject_wins, by = "model", sort = FALSE)
+  gtbl <- gtbl[match(x$group$model, gtbl$model),
+               c("model", "participants", "delta", "lower", "upper", "predictive_r2", "wins", "win_rate"),
+               drop = FALSE]
+  for (col in c("delta", "lower", "upper", "predictive_r2", "win_rate")) {
+    gtbl[[col]] <- round(gtbl[[col]], digits)
+  }
+  print(gtbl, row.names = FALSE)
+
+  if (!is.null(x$noise)) {
+    cat(sprintf("\nTemporal autocorrelation (%d run-stratum fit(s)): median rho = %.*f [%.3f, %.3f]; AR(q) cascade active in %.1f%%\n",
+                x$noise$strata, digits, x$noise$rho_median, x$noise$rho_range[1L],
+                x$noise$rho_range[2L], x$noise$pct_with_psi))
+  }
+  if (!is.null(x$scaling)) {
+    sc_str <- paste(sprintf("%s (%d)", x$scaling$applied, x$scaling$visits), collapse = ", ")
+    cat(sprintf("Run scaling across visits: %s\n", sc_str))
+  }
+  if (!is.null(x$mask)) {
+    ma <- x$mask
+    cat(sprintf("Mask coverage (%s): %d/%d complete voxels, %d retained across %d parcel(s)\n",
+                ma$policy, ma$complete_voxels, ma$mask_voxels, ma$retained_voxels, nrow(ma$parcels)))
+  }
+
+  if (!is.null(x$bms)) {
+    if (is.data.frame(x$bms)) {
+      cat("\nRandom-effects BMS (roi_mean):\n")
+      bt <- x$bms
+      for (col in c("frequency", "protected_exceedance", "bor")) bt[[col]] <- round(bt[[col]], digits)
+      print(bt, row.names = FALSE)
+    } else {
+      cat(sprintf("\nRandom-effects BMS (voxelwise, %d finite voxels; median BOR = %.*f, min BOR = %.*f):\n",
+                  x$bms$finite_voxels, digits, x$bms$median_bor, digits, x$bms$min_bor))
+      bt <- x$bms$models
+      for (col in c("mean_frequency", "mean_pxp")) bt[[col]] <- round(bt[[col]], digits)
+      print(bt, row.names = FALSE)
+    }
+  }
+
+  if (nrow(x$exclusions)) {
+    cat(sprintf("\nExclusions: %d record(s)\n", nrow(x$exclusions)))
+    print(x$exclusions, row.names = FALSE)
+  }
+  invisible(x)
 }
 
 comparison_summaries <- function(folds, models, reference, ids, bootstrap) {
