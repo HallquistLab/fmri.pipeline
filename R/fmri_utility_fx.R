@@ -85,7 +85,7 @@ get_collin_events <- function(dmat) {
     cmat <- as.data.frame(cmat) #convert to a data.frame
 
     #remove any constant columns (e.g., task indicator regressor for clock) so that VIF computation is sensible
-    zerosd <- sapply(cmat, sd, na.rm=TRUE)
+    zerosd <- sapply(cmat, stats::sd, na.rm=TRUE)
     cmat_noconst <- cmat[, !is.na(zerosd) & zerosd != 0.0, drop=FALSE]
 
     if (ncol(cmat_noconst) == 0L) {

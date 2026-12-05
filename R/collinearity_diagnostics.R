@@ -293,7 +293,7 @@ summarize_vif_by_regressor <- function(collin_summary, by_model = FALSE) {
     dplyr::group_by(dplyr::across(dplyr::all_of(group_vars))) |>
     dplyr::summarize(
       mean_vif = mean(.data$vif, na.rm = TRUE),
-      sd_vif = sd(.data$vif, na.rm = TRUE),
+      sd_vif = stats::sd(.data$vif, na.rm = TRUE),
       min_vif = min(.data$vif, na.rm = TRUE),
       max_vif = max(.data$vif, na.rm = TRUE),
       n_runs = dplyr::n(),
@@ -336,7 +336,7 @@ summarize_correlations_by_pair <- function(collin_summary, by_model = FALSE) {
     dplyr::group_by(dplyr::across(dplyr::all_of(group_vars))) |>
     dplyr::summarize(
       mean_cor = mean(.data$correlation, na.rm = TRUE),
-      sd_cor = sd(.data$correlation, na.rm = TRUE),
+      sd_cor = stats::sd(.data$correlation, na.rm = TRUE),
       min_cor = min(.data$correlation, na.rm = TRUE),
       max_cor = max(.data$correlation, na.rm = TRUE),
       mean_abs_cor = mean(.data$abs_correlation, na.rm = TRUE),
