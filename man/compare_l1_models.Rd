@@ -26,7 +26,10 @@ compare_l1_models(
   high_pass_seconds = NULL,
   constant_voxels = c("drop", "intersect", "error"),
   scale_runs = c("auto", "none", "grand_mean", "psc"),
-  on_error = c("stop", "exclude")
+  on_error = c("stop", "exclude"),
+  backend = NULL,
+  allow_bdm_refit = FALSE,
+  ncores = 1L
 )
 
 \method{plot}{l1_model_comparison}(x, ...)
@@ -117,6 +120,28 @@ closed if BOLD baselines appear demeaned or non-positive.}
 
 \item{on_error}{Stop at incomplete input (default) or exclude the participant
 and record the failed visit and reason for every candidate.}
+
+\item{backend}{Optional L1 backend name (\code{"afni"}, \code{"fsl"}, or
+\code{"spm"}) to select when \code{gpa} is configured with multiple L1
+backends. When \code{NULL} (default), automatically selects the unique
+shared compatible backend and errors if multiple compatible backends are
+configured or none are shared.}
+
+\item{allow_bdm_refit}{Logical; if \code{FALSE} (default), requires an AFNI
+or preconvolved FSL (\code{gpa$use_preconvolve = TRUE}) L1 backend whose
+native engine uses the exact pipeline-convolved BDM regressors. Set to
+\code{TRUE} to opt in to scoring non-preconvolved FSL or separate-session
+SPM pipelines using their saved pipeline-convolved BDM designs
+(\code{d_obj$design_convolved}) as a common refit (pooled-session SPM
+setups remain unsupported).}
+
+\item{ncores}{Number of parallel CPU workers for participant-level scoring
+(and \code{constant_voxels = "intersect"} pre-scanning / large voxelwise
+BMS). Default \code{1L} runs sequentially. Values greater than 1 use
+load-balanced forked workers (\code{parallel::mclapply}) on Unix/macOS and
+PSOCK workers on Windows while capping BLAS/OpenMP and \code{data.table}
+threads to 1 per worker to avoid thread oversubscription. Results and
+ordering are identical to \code{ncores = 1L}.}
 
 \item{x}{An \code{l1_model_comparison} (or \code{summary.l1_model_comparison}) object.}
 

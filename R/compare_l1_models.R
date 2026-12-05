@@ -67,6 +67,25 @@
 #'   closed if BOLD baselines appear demeaned or non-positive.
 #' @param on_error Stop at incomplete input (default) or exclude the participant
 #'   and record the failed visit and reason for every candidate.
+#' @param backend Optional L1 backend name (\code{"afni"}, \code{"fsl"}, or
+#'   \code{"spm"}) to select when \code{gpa} is configured with multiple L1
+#'   backends. When \code{NULL} (default), automatically selects the unique
+#'   shared compatible backend and errors if multiple compatible backends are
+#'   configured or none are shared.
+#' @param allow_bdm_refit Logical; if \code{FALSE} (default), requires an AFNI
+#'   or preconvolved FSL (\code{gpa$use_preconvolve = TRUE}) L1 backend whose
+#'   native engine uses the exact pipeline-convolved BDM regressors. Set to
+#'   \code{TRUE} to opt in to scoring non-preconvolved FSL or separate-session
+#'   SPM pipelines using their saved pipeline-convolved BDM designs
+#'   (\code{d_obj$design_convolved}) as a common refit (pooled-session SPM
+#'   setups remain unsupported).
+#' @param ncores Number of parallel CPU workers for participant-level scoring
+#'   (and \code{constant_voxels = "intersect"} pre-scanning / large voxelwise
+#'   BMS). Default \code{1L} runs sequentially. Values greater than 1 use
+#'   load-balanced forked workers (\code{parallel::mclapply}) on Unix/macOS and
+#'   PSOCK workers on Windows while capping BLAS/OpenMP and \code{data.table}
+#'   threads to 1 per worker to avoid thread oversubscription. Results and
+#'   ordering are identical to \code{ncores = 1L}.
 #' @return A list of fold, subject and group tables, group mean predictive
 #'   difference NIfTIs (nats per retained volume), a voxel coverage NIfTI
 #'   (\code{$coverage}), mask coverage diagnostics (\code{$mask_audit}), nested
@@ -88,13 +107,19 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
                               single_run_gap = NULL, bootstrap = 2000L, nested = FALSE, high_pass_seconds = NULL,
                               constant_voxels = c("drop", "intersect", "error"),
                               scale_runs = c("auto", "none", "grand_mean", "psc"),
-                              on_error = c("stop", "exclude")) {
+                              on_error = c("stop", "exclude"),
+                              backend = NULL,
+                              allow_bdm_refit = FALSE,
+                              ncores = 1L) {
   weighting <- match.arg(weighting)
   bms <- match.arg(bms)
   evidence <- match.arg(evidence)
   constant_voxels <- match.arg(constant_voxels)
   scale_runs <- match.arg(scale_runs)
   on_error <- match.arg(on_error)
+  checkmate::assert_flag(allow_bdm_refit)
+  checkmate::assert_int(ncores, lower = 1L)
+  ncores <- as.integer(ncores)
   models <- l1_model_names
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
   checkmate::assert_character(models, min.len = 2L, any.missing = FALSE, unique = TRUE)
@@ -116,12 +141,11 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
   if (!is.null(g) && evidence != "uip") {
     stop("Numeric g applies only when evidence = \"uip\".")
   }
-  backends <- get_effective_model_backends(gpa, 1L, models)
-  backend <- unique(unlist(backends, use.names = FALSE))
-  if (length(backend) != 1L || !backend %in% c("afni", "fsl") ||
-      (backend == "fsl" && !isTRUE(gpa$use_preconvolve))) {
-    stop("Choose candidates with the same AFNI or preconvolved FSL L1 backend.")
-  }
+  resolved_backend <- comparison_resolve_backend(gpa, models, backend = backend,
+                                                 allow_bdm_refit = allow_bdm_refit)
+  backend <- resolved_backend$backend
+  model_backends <- resolved_backend$model_backends
+  bdm_refit <- resolved_backend$bdm_refit
   if (is.null(censor_column) && backend == "afni") {
     configured <- afni_glm_settings(gpa)$censor_column
     if (configured %in% names(gpa$run_data)) censor_column <- configured
@@ -180,26 +204,24 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
   pre_valid <- list()
   common_valid <- rep(TRUE, length(orig_positions))
   eligible_ids <- unique(as.character(visits$id))
+  sessions_by_id <- split(visits$session, as.character(visits$id))
   if (constant_voxels == "intersect") {
+    scan_out <- comparison_par_lapply(
+      eligible_ids, comparison_scan_participant, ncores = ncores,
+      sessions_by_id = sessions_by_id, gpa = gpa, models = models, backend = backend,
+      model_backends = model_backends, target = target, drift = drift,
+      censor_column = censor_column, single_run_gap = single_run_gap,
+      high_pass_seconds = high_pass_seconds, scale_runs = scale_runs
+    )
     kept_ids <- character(0)
-    for (id in eligible_ids) {
-      sessions <- visits$session[as.character(visits$id) == id]
-      p_valid <- list()
-      for (session in sessions) {
-        vv <- tryCatch(comparison_visit_valid_voxels(gpa, id, session, models, backend, target,
-            drift, censor_column, single_run_gap, high_pass_seconds, scale_runs = scale_runs), error = identity)
-        if (inherits(vv, "error")) {
-          reason <- conditionMessage(vv)
-          if (on_error == "stop") stop("Participant ", id, ", session ", session, ": ", reason, call. = FALSE)
-          excluded <- rbind(excluded, data.frame(id = id, session = session, reason = reason))
-          break
-        }
-        p_valid[[as.character(session)]] <- vv
-      }
-      if (length(p_valid) == length(sessions)) {
-        pre_valid[[id]] <- p_valid
-        kept_ids <- c(kept_ids, id)
-        for (vv in p_valid) common_valid <- common_valid & vv
+    for (item in scan_out) {
+      if (!isTRUE(item$ok)) {
+        if (on_error == "stop") stop("Participant ", item$id, ", session ", item$session, ": ", item$reason, call. = FALSE)
+        excluded <- rbind(excluded, data.frame(id = item$id, session = item$session, reason = item$reason))
+      } else {
+        pre_valid[[item$id]] <- item$p_valid
+        kept_ids <- c(kept_ids, item$id)
+        for (vv in item$p_valid) common_valid <- common_valid & vv
       }
     }
     if (!length(kept_ids)) {
@@ -213,25 +235,23 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
   }
 
   visit_policy <- if (constant_voxels == "intersect") "drop" else constant_voxels
+  score_out <- comparison_par_lapply(
+    eligible_ids, comparison_score_participant, ncores = ncores,
+    sessions_by_id = sessions_by_id, gpa = gpa, models = models, backend = backend,
+    model_backends = model_backends, target = target, rho = rho, drift = drift,
+    censor_column = censor_column, single_run_gap = single_run_gap, g = g, bms = bms,
+    reference = reference, nested = nested, high_pass_seconds = high_pass_seconds,
+    evidence_method = evidence, constant_voxels = visit_policy,
+    weighting = weighting, scale_runs = scale_runs
+  )
   results <- list()
-  for (id in eligible_ids) {
-    sessions <- visits$session[as.character(visits$id) == id]
-    participant <- list()
-    for (session in sessions) {
-      v <- tryCatch(comparison_visit(gpa, id, session, models, backend, target, rho, drift,
-          censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
-          evidence_method = evidence, constant_voxels = visit_policy, weighting = weighting,
-          scale_runs = scale_runs),
-        error = identity)
-      if (inherits(v, "error")) {
-        reason <- conditionMessage(v)
-        if (on_error == "stop") stop("Participant ", id, ", session ", session, ": ", reason, call. = FALSE)
-        excluded <- rbind(excluded, data.frame(id = id, session = session, reason = reason))
-        break
-      }
-      participant[[as.character(session)]] <- v
+  for (item in score_out) {
+    if (!isTRUE(item$ok)) {
+      if (on_error == "stop") stop("Participant ", item$id, ", session ", item$session, ": ", item$reason, call. = FALSE)
+      excluded <- rbind(excluded, data.frame(id = item$id, session = item$session, reason = item$reason))
+    } else {
+      results[[item$id]] <- item$visits
     }
-    if (length(participant) == length(sessions)) results[[id]] <- participant
   }
   if (!length(results)) stop("No complete participants. ", paste(unique(excluded$reason), collapse = "; "))
   if (nrow(excluded)) warning(nrow(excluded), " exclusion record(s); see $exclusions.", call. = FALSE)
@@ -279,15 +299,19 @@ compare_l1_models <- function(gpa, l1_model_names, mask_file, reference = l1_mod
   nested_maps <- if (nested) lapply(results, function(p_visits) lapply(p_visits, function(v) {
     lapply(v$nested, function(d) list(delta_r2 = as_map(d$delta_r2), partial_f = as_map(d$partial_f), df = d$df))
   }))
-  population <- if (bms != "none") comparison_population(results, bms, target$parcels, length(target$positions), models, as_map)
+  population <- if (bms != "none") {
+    comparison_population(results, bms, target$parcels, length(target$positions), models, as_map, ncores = ncores)
+  }
   structure(list(group = summaries$group, subject = summaries$subject, folds = folds,
     maps = maps, coverage = mask_info$coverage, mask_audit = mask_info$audit,
     nested = nested_maps, bms = population, exclusions = excluded,
     audit = lapply(results, function(p_visits) lapply(p_visits, "[[", "audit")),
     settings = list(reference = reference, weighting = weighting, mask = target$path, backend = backend,
+      allow_bdm_refit = allow_bdm_refit, bdm_refit = bdm_refit,
       bms = bms, evidence = evidence, rho = rho, drift = drift, high_pass_seconds = high_pass_seconds,
       g = g, nested = nested, bootstrap = bootstrap, censor_column = censor_column,
-      single_run_gap = single_run_gap, constant_voxels = constant_voxels, scale_runs = scale_runs)),
+      single_run_gap = single_run_gap, constant_voxels = constant_voxels, scale_runs = scale_runs,
+      ncores = ncores)),
     class = "l1_model_comparison")
 }
 
@@ -433,10 +457,14 @@ summary.l1_model_comparison <- function(object, ...) {
     }
   }
 
+  n_dropped_runs <- sum(unlist(lapply(object$audit, function(p_visits) {
+    vapply(p_visits, function(v) length(v$dropped_runs %||% integer(0)), integer(1))
+  }), use.names = FALSE))
+
   structure(list(
     overview = list(n_models = length(models), n_participants = n_sub, n_visits = n_visits,
                     n_folds = nrow(object$folds), n_exclusions = nrow(object$exclusions),
-                    settings = s),
+                    n_dropped_runs = n_dropped_runs, settings = s),
     group = object$group,
     subject_wins = subject_wins,
     noise = noise_summary,
@@ -455,9 +483,15 @@ print.summary.l1_model_comparison <- function(x, digits = 4L, ...) {
   s <- ov$settings
   cat(sprintf("Level-1 Model Comparison Summary (%d models, %d participant(s), %d visit(s), %d fold row(s))\n",
               ov$n_models, ov$n_participants, ov$n_visits, ov$n_folds))
-  cat(sprintf("  reference: %s | evidence: %s | rho: %s | scale_runs: %s | weighting: %s | constant_voxels: %s\n",
-              s$reference, s$evidence %||% "uip", as.character(s$rho), s$scale_runs %||% "none",
+  cat(sprintf("  reference: %s | backend: %s%s | evidence: %s | rho: %s | scale_runs: %s | weighting: %s | constant_voxels: %s\n",
+              s$reference, s$backend %||% "unknown",
+              if (isTRUE(s$bdm_refit)) " (bdm_refit)" else "",
+              s$evidence %||% "uip", as.character(s$rho), s$scale_runs %||% "none",
               s$weighting, s$constant_voxels %||% "drop"))
+  if (isTRUE(ov$n_dropped_runs > 0L)) {
+    cat(sprintf("  note: %d run(s) absent from BDM caches (e.g., dropped during setup due to missing events); see $audit\n",
+                ov$n_dropped_runs))
+  }
 
   cat("\nGroup predictive ranking (nats per volume relative to ", s$reference, "):\n", sep = "")
   gtbl <- merge(x$group, x$subject_wins, by = "model", sort = FALSE)
@@ -597,7 +631,186 @@ comparison_mask_audit <- function(results, orig_positions, orig_labels, orig_par
   list(coverage = as_map(cov_vec, pos = orig_positions), audit = audit)
 }
 
-comparison_population <- function(results, bms, parcels, nvoxels, models, as_map) {
+comparison_par_lapply <- function(items, fun, ncores = 1L, ...) {
+  n_items <- length(items)
+  if (!n_items) return(list())
+  workers <- min(as.integer(ncores), n_items)
+  if (workers <= 1L) return(lapply(items, fun, ...))
+
+  # Prevent OpenMP/BLAS thread oversubscription and data.table fork deadlocks.
+  # Restore env vars BEFORE data.table threads (LIFO via after = FALSE) so
+  # OMP_NUM_THREADS="1" does not clamp setDTthreads(old_dt).
+  old_dt <- data.table::setDTthreads(1L)
+  on.exit(data.table::setDTthreads(old_dt), add = TRUE, after = FALSE)
+  thread_vars <- c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
+  old_env <- Sys.getenv(thread_vars, unset = NA_character_)
+  on.exit({
+    for (nm in thread_vars) {
+      if (is.na(old_env[[nm]])) {
+        Sys.unsetenv(nm)
+      } else {
+        do.call(Sys.setenv, stats::setNames(list(old_env[[nm]]), nm))
+      }
+    }
+  }, add = TRUE, after = FALSE)
+  do.call(Sys.setenv, stats::setNames(as.list(rep("1", length(thread_vars))), thread_vars))
+
+  if (.Platform$OS.type == "windows") {
+    if (!requireNamespace("fmri.pipeline", quietly = TRUE)) {
+      warning("Parallel PSOCK execution on Windows requires fmri.pipeline to be installed; falling back to ncores = 1.",
+              call. = FALSE)
+      return(lapply(items, fun, ...))
+    }
+    cl <- parallel::makeCluster(workers)
+    on.exit(parallel::stopCluster(cl), add = TRUE)
+    parallel::clusterEvalQ(cl, {
+      suppressPackageStartupMessages(library(fmri.pipeline))
+      data.table::setDTthreads(1L)
+      Sys.setenv(OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1",
+                 MKL_NUM_THREADS = "1", VECLIB_MAXIMUM_THREADS = "1")
+      NULL
+    })
+    out <- parallel::parLapplyLB(cl, items, fun, ...)
+  } else {
+    out <- parallel::mclapply(items, fun, ..., mc.cores = workers, mc.preschedule = FALSE)
+  }
+
+  failed <- vapply(out, function(el) inherits(el, "try-error") || is.null(el), logical(1))
+  if (any(failed)) {
+    first_bad <- which(failed)[1L]
+    msg <- if (inherits(out[[first_bad]], "try-error")) {
+      cond <- attr(out[[first_bad]], "condition")
+      if (!is.null(cond)) conditionMessage(cond) else as.character(out[[first_bad]])[1L]
+    } else {
+      "worker terminated unexpectedly (e.g., out of memory or signal)"
+    }
+    label <- if (is.atomic(items[[first_bad]]) && length(items[[first_bad]]) == 1L) {
+      paste0(" (", as.character(items[[first_bad]]), ")")
+    } else ""
+    stop("Parallel worker failed on item ", first_bad, label, ": ", msg, call. = FALSE)
+  }
+  out
+}
+
+comparison_resolve_backend <- function(gpa, models, backend = NULL, allow_bdm_refit = FALSE) {
+  model_backends <- lapply(get_effective_model_backends(gpa, 1L, models), function(x) {
+    unique(tolower(as.character(x)))
+  })
+  common <- Reduce(intersect, model_backends)
+  is_direct <- function(b) b == "afni" || (b == "fsl" && isTRUE(gpa$use_preconvolve))
+
+  if (!is.null(backend)) {
+    checkmate::assert_string(backend)
+    chosen <- match.arg(tolower(backend), c("afni", "fsl", "spm"))
+    missing_b <- models[!vapply(model_backends, function(b) chosen %in% b, logical(1))]
+    if (length(missing_b)) {
+      stop("Backend '", chosen, "' is not configured for candidate model(s): ",
+           paste(missing_b, collapse = ", "), ".", call. = FALSE)
+    }
+  } else {
+    if (!length(common)) {
+      desc <- paste(sprintf("%s (%s)", models,
+                            vapply(model_backends, paste, character(1), collapse = ", ")),
+                    collapse = "; ")
+      stop("Candidate models do not share a common L1 backend: ", desc, ".", call. = FALSE)
+    }
+    if (length(common) == 1L) {
+      chosen <- common[1L]
+    } else {
+      direct <- common[vapply(common, is_direct, logical(1))]
+      if (!isTRUE(allow_bdm_refit)) {
+        if (length(direct) == 1L) {
+          chosen <- direct[1L]
+        } else if (length(direct) > 1L) {
+          stop("Multiple compatible L1 backends are configured for these models (",
+               paste(direct, collapse = ", "), "); specify backend explicitly (e.g., backend = \"",
+               direct[1L], "\").", call. = FALSE)
+        } else {
+          stop("Multiple non-preconvolved L1 backends are configured for these models (",
+               paste(common, collapse = ", "), "). Specify backend explicitly with allow_bdm_refit = TRUE ",
+               "(or configure AFNI / preconvolved FSL).", call. = FALSE)
+        }
+      } else {
+        stop("Multiple L1 backends are configured for these models (",
+             paste(common, collapse = ", "), "); specify backend explicitly (e.g., backend = \"",
+             common[1L], "\").", call. = FALSE)
+      }
+    }
+  }
+
+  if (chosen == "spm") {
+    spm_mode <- tolower(as.character(gpa$glm_settings$spm$l1_session_mode %||% "separate")[1L])
+    if (spm_mode %in% c("pooled", "id", "across_sessions", "subject")) {
+      stop("Pooled-session SPM L1 setups (spm$l1_session_mode = '", spm_mode,
+           "') are not supported by compare_l1_models() because runs are remapped across sessions.",
+           call. = FALSE)
+    }
+    if (!isTRUE(allow_bdm_refit)) {
+      stop("Backend 'spm' uses SPM12's internal HRF convolution and whitening, whereas compare_l1_models() ",
+           "scores pipeline-convolved BDM regressors (d_obj$design_convolved). Pass allow_bdm_refit = TRUE ",
+           "to compare models using the pipeline-convolved BDM design.", call. = FALSE)
+    }
+  } else if (chosen == "fsl" && !isTRUE(gpa$use_preconvolve)) {
+    if (!isTRUE(allow_bdm_refit)) {
+      stop("Backend 'fsl' is configured with use_preconvolve = FALSE (FEAT performs internal HRF convolution), ",
+           "whereas compare_l1_models() scores pipeline-convolved BDM regressors (d_obj$design_convolved). ",
+           "Set use_preconvolve = TRUE in the pipeline or pass allow_bdm_refit = TRUE to compare models ",
+           "using the pipeline-convolved BDM design.", call. = FALSE)
+    }
+  } else if (!chosen %in% c("afni", "fsl", "spm")) {
+    stop("Unsupported L1 backend '", chosen, "'.", call. = FALSE)
+  }
+
+  list(
+    backend = chosen,
+    model_backends = model_backends,
+    bdm_refit = !is_direct(chosen)
+  )
+}
+
+comparison_scan_participant <- function(id, sessions_by_id, gpa, models, backend, model_backends,
+                                        target, drift, censor_column, single_run_gap,
+                                        high_pass_seconds, scale_runs) {
+  sessions <- sessions_by_id[[id]]
+  p_valid <- list()
+  for (session in sessions) {
+    vv <- tryCatch(
+      comparison_visit_valid_voxels(gpa, id, session, models, backend, target,
+        drift, censor_column, single_run_gap, high_pass_seconds, scale_runs = scale_runs,
+        model_backends = model_backends),
+      error = identity
+    )
+    if (inherits(vv, "error")) {
+      return(list(ok = FALSE, id = id, session = session, reason = conditionMessage(vv)))
+    }
+    p_valid[[as.character(session)]] <- vv
+  }
+  list(ok = TRUE, id = id, p_valid = p_valid)
+}
+
+comparison_score_participant <- function(id, sessions_by_id, gpa, models, backend, model_backends,
+                                         target, rho, drift, censor_column, single_run_gap, g, bms,
+                                         reference, nested, high_pass_seconds,
+                                         evidence_method, constant_voxels, weighting, scale_runs) {
+  sessions <- sessions_by_id[[id]]
+  participant <- list()
+  for (session in sessions) {
+    v <- tryCatch(
+      comparison_visit(gpa, id, session, models, backend, target, rho, drift,
+        censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
+        evidence_method = evidence_method, constant_voxels = constant_voxels,
+        weighting = weighting, scale_runs = scale_runs, model_backends = model_backends),
+      error = identity
+    )
+    if (inherits(v, "error")) {
+      return(list(ok = FALSE, id = id, session = session, reason = conditionMessage(v)))
+    }
+    participant[[as.character(session)]] <- v
+  }
+  list(ok = TRUE, id = id, visits = participant)
+}
+
+comparison_population <- function(results, bms, parcels, nvoxels, models, as_map, ncores = 1L) {
   evidence <- lapply(results, function(p_visits) {
     mats <- lapply(p_visits, "[[", "evidence")
     if (length(mats) == 1L) return(mats[[1L]])
@@ -627,11 +840,27 @@ comparison_population <- function(results, bms, parcels, nvoxels, models, as_map
       l1_model_bms(lme[ok_sub, , drop = FALSE])
     }), parcels)
   } else {
-    # Run the entire voxelwise RFX-BMS + GK15 exceedance loop in C++.
+    # Run the entire voxelwise RFX-BMS + GK15 exceedance loop in C++ (optionally chunked across ncores).
     quantities <- c("frequency", "lower", "upper", "exceedance", "protected_exceedance")
-    res <- l1_bms_voxelwise_cpp(ev_arr)
-    values <- res$values
-    bor <- as.numeric(res$bor)
+    bms_workers <- if (ncores > 1L && n_outcomes >= 2000L) {
+      min(as.integer(ncores), as.integer(floor(n_outcomes / 1000L)))
+    } else 1L
+    if (bms_workers > 1L) {
+      chunks <- split(seq_len(n_outcomes), cut(seq_len(n_outcomes), bms_workers, labels = FALSE))
+      ev_chunks <- lapply(chunks, function(idx) ev_arr[, , idx, drop = FALSE])
+      chunk_res <- comparison_par_lapply(ev_chunks, l1_bms_voxelwise_cpp, ncores = bms_workers)
+      values <- array(NA_real_, c(n_outcomes, k, length(quantities)))
+      bor <- rep(NA_real_, n_outcomes)
+      for (ci in seq_along(chunks)) {
+        idx <- chunks[[ci]]
+        values[idx, , ] <- chunk_res[[ci]]$values
+        bor[idx] <- as.numeric(chunk_res[[ci]]$bor)
+      }
+    } else {
+      res <- l1_bms_voxelwise_cpp(ev_arr)
+      values <- res$values
+      bor <- as.numeric(res$bor)
+    }
     population <- stats::setNames(lapply(seq_along(quantities), function(q) {
       stats::setNames(lapply(seq_along(models), function(m) as_map(values[, m, q])), models)
     }), quantities)

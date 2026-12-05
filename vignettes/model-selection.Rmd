@@ -11,7 +11,7 @@ Suppose two clock models differ in how they represent prediction error. To choos
 
 ## Compare named designs
 
-Build and finalize the GPA as usual. Choose models with the same AFNI or preconvolved FSL L1 backend. The scorer uses the recorded BOLD inputs, pipeline-convolved task columns, run confounds and retained observations from L1 setup. It can run before native estimation. Native SPM condition designs, FEAT-internal transformations and native FILM/REML covariance estimates lie outside this refit's scope.
+Build and finalize the GPA as usual. The scorer uses the recorded BOLD inputs, pipeline-convolved task columns (`d_obj$design_convolved`), run confounds and retained observations from L1 setup, and can run before native estimation. By default it requires an AFNI or preconvolved FSL (`use_preconvolve = TRUE`) backend whose native engine matches those pipeline-convolved columns; for multi-backend pipelines (e.g., `glm_software = c("fsl", "afni")`), pass `backend` explicitly when more than one compatible backend is shared. For standard (non-preconvolved) FSL or separate-session SPM pipelines, pass `allow_bdm_refit = TRUE` to explicitly opt in to scoring their saved pipeline-convolved BDM designs as a common refit (native FEAT/SPM internal HRF convolutions, pooled-session SPM setups, and native FILM/REML covariance estimates lie outside this refit's scope). Runs dropped consistently across all candidate caches during `setup_l1_models()` (e.g., runs without task events) are aligned automatically and recorded in `$audit`.
 
 ```{r, eval=FALSE}
 models <- c("clock", "clock_signed_rpe", "clock_unsigned_rpe")
@@ -20,7 +20,7 @@ gpa <- setup_l1_models(gpa, l1_model_names = models)
 set.seed(43)
 cmp <- compare_l1_models(gpa, models,
   mask_file = "striatum_atlas.nii.gz", reference = "clock",
-  weighting = "parcel", bms = "roi_mean", nested = TRUE)
+  weighting = "parcel", bms = "roi_mean", nested = TRUE, ncores = 4L)
 print(cmp)
 summary(cmp)
 plot(cmp)
@@ -46,7 +46,7 @@ The default requires two or more runs per visit. Because the comparison shares a
 
 ## Interpret group Bayesian results
 
-Each positive mask label defines one ROI-mean BOLD time series in `bms = "roi_mean"`. For each model and visit the scorer computes its log Bayes factor against the reference (full-data marginal likelihood under `evidence = "uip"`, `"zs"`, or `"hyper_gn"`, or summed cross-validated log model evidence `cvLME` under `evidence = "cvlme"`). Independent visits contribute additive log evidence under the assumption that a participant's model identity stays fixed and their coefficients and scale can differ by visit. Each participant enters the population analysis once. The ROI-mean analysis is sensitive to effects that survive spatial averaging. With `bms = "voxelwise"`, each voxel receives a separate population analysis on the common grid via a compiled C++ variational BMS and Gauss-Kronrod quadrature engine designed to scale cleanly to whole-brain masks.
+Each positive mask label defines one ROI-mean BOLD time series in `bms = "roi_mean"`. For each model and visit the scorer computes its log Bayes factor against the reference (full-data marginal likelihood under `evidence = "uip"`, `"zs"`, or `"hyper_gn"`, or summed cross-validated log model evidence `cvLME` under `evidence = "cvlme"`). Independent visits contribute additive log evidence under the assumption that a participant's model identity stays fixed and their coefficients and scale can differ by visit. Each participant enters the population analysis once. The ROI-mean analysis is sensitive to effects that survive spatial averaging. With `bms = "voxelwise"`, each voxel receives a separate population analysis on the common grid via a compiled C++ variational BMS and Gauss-Kronrod quadrature engine designed to scale cleanly to whole-brain masks. Set `ncores > 1L` to parallelize participant-level scoring (as well as `constant_voxels = "intersect"` pre-scans and large voxelwise BMS grids) across local CPU workers while preserving identical ordering and numerical results.
 
 The reported frequency is the estimated population proportion for each model conditional on the heterogeneous-frequency model. Its interval is a marginal 95% credible interval. The protected exceedance probability describes how likely the model is to be the most prevalent, accounting for the Bayesian omnibus risk of equal model frequencies. Assignment probabilities describe support for each model in each participant. The global spatial average used for ranking has no role in this evidence calculation. You can also pass an external participant-by-model log-evidence matrix for one outcome to `l1_model_bms()`. [Stephan et al. (2009)](https://doi.org/10.1016/j.neuroimage.2009.03.025) · [Rigoux et al. (2014)](https://doi.org/10.1016/j.neuroimage.2013.08.065)
 

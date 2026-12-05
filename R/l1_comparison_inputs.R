@@ -1,8 +1,23 @@
-comparison_cache <- function(gpa, model, backend, id, session, metadata) {
+comparison_cache <- function(gpa, model, backend, id, session, metadata, model_backends = NULL) {
   directory <- get_output_directory(id = id, session = session, l1_model = model,
     gpa = gpa, glm_software = backend, what = "l1")
   cache_name <- gpa$l1_models$models[[model]]$name %||% model
   file <- file.path(directory, paste0(cache_name, "_bdm_setup.RData"))
+  if (!file.exists(file) && !is.null(model_backends) && length(model_backends) > 1L) {
+    # Multi-backend setup_l1_models() saves the shared BDM cache under the model's first backend.
+    primary_backend <- model_backends[1L]
+    if (!identical(primary_backend, backend)) {
+      alt_dir <- tryCatch(
+        get_output_directory(id = id, session = session, l1_model = model,
+          gpa = gpa, glm_software = primary_backend, what = "l1"),
+        error = function(e) NULL
+      )
+      if (checkmate::test_string(alt_dir)) {
+        alt_file <- file.path(alt_dir, paste0(cache_name, "_bdm_setup.RData"))
+        if (file.exists(alt_file)) file <- alt_file
+      }
+    }
+  }
   if (!file.exists(file)) stop("Missing L1 design cache: ", file)
   cache <- new.env(parent = emptyenv())
   load(file, envir = cache)
@@ -11,26 +26,35 @@ comparison_cache <- function(gpa, model, backend, id, session, metadata) {
   if ((!is.null(cache$subj_id) && as.character(cache$subj_id) != as.character(id)) ||
       (!is.null(cache$subj_session) && as.character(cache$subj_session) != as.character(session)) ||
       (!is.null(cache$this_model) && cache$this_model != model)) stop("Cache identity mismatch: ", file)
-  idx <- match(metadata$run_number, design$runs_to_output)
-  if (anyNA(idx) || anyDuplicated(design$runs_to_output)) stop("Run mismatch in ", file)
+  cache_runs <- design$runs_to_output
+  if (!length(cache_runs) || anyDuplicated(cache_runs)) stop("Run mismatch in ", file)
+  keep_meta <- metadata$run_number %in% cache_runs
+  if (!any(keep_meta)) stop("Run mismatch in ", file)
+  dropped_runs <- metadata$run_number[!keep_meta]
+  if (length(dropped_runs) && !is.null(cache$mr_df$run_number) &&
+      any(dropped_runs %in% cache$mr_df$run_number)) {
+    stop("Run mismatch in ", file)
+  }
+  meta_sub <- metadata[keep_meta, , drop = FALSE]
+  idx <- match(meta_sub$run_number, cache_runs)
   images <- design$run_nifti %||% design$run_4d_files
-  if (length(images) != length(design$runs_to_output)) stop("Missing run image paths in ", file)
+  if (length(images) != length(cache_runs)) stop("Missing run image paths in ", file)
   drops <- rep_len(design$drop_volumes %||% 0L, length(images))
-  confounds <- metadata$l1_confound_file %||% rep("", nrow(metadata))
+  confounds <- meta_sub$l1_confound_file %||% rep("", nrow(meta_sub))
   if (!is.null(cache$mr_df$l1_confound_file)) {
-    j <- match(metadata$run_number, cache$mr_df$run_number)
+    j <- match(meta_sub$run_number, cache$mr_df$run_number)
     if (anyNA(j)) stop("Confound run mismatch in ", file)
     confounds <- cache$mr_df$l1_confound_file[j]
   }
   confounds <- ifelse(is.na(confounds), "", as.character(confounds))
   nz <- nzchar(confounds)
   if (any(nz)) confounds[nz] <- normalizePath(confounds[nz], mustWork = FALSE)
-  runs <- data.frame(run = metadata$run_number, image = normalizePath(images[idx], mustWork = TRUE),
+  runs <- data.frame(run = meta_sub$run_number, image = normalizePath(images[idx], mustWork = TRUE),
     tr = as.numeric(rep_len(design$tr %||% NA_real_, length(images))[idx]),
     volumes = as.integer(design$run_volumes[idx]), drop = as.integer(drops[idx]),
     confounds = confounds)
-  if ("run_nifti" %in% names(metadata) &&
-      !identical(unname(runs$image), unname(normalizePath(get_mr_abspath(metadata), mustWork = TRUE)))) {
+  if ("run_nifti" %in% names(meta_sub) &&
+      !identical(unname(runs$image), unname(normalizePath(get_mr_abspath(meta_sub), mustWork = TRUE)))) {
     stop("Cached BOLD paths disagree with current run metadata in ", file)
   }
   regressors <- unname(gpa$l1_models$models[[model]]$regressors)
@@ -40,7 +64,7 @@ comparison_cache <- function(gpa, model, backend, id, session, metadata) {
     if (!all(regressors %in% colnames(task))) stop("Missing task columns in ", file)
     afni_align_rows(task[, regressors, drop = FALSE], runs$volumes[i], 0L, model)
   })
-  list(runs = runs, x = x, regressors = regressors, file = file)
+  list(runs = runs, x = x, regressors = regressors, file = file, dropped_runs = dropped_runs)
 }
 
 comparison_aux <- function(path, n, drop, label) {
@@ -377,7 +401,7 @@ comparison_image_stats <- function(image, slices, x, z, positions, labels, rho, 
        valid_vox = valid_vox, valid_roi = valid_roi)
 }
 
-comparison_visit_setup <- function(gpa, id, session, models, backend) {
+comparison_visit_setup <- function(gpa, id, session, models, backend, model_backends = NULL) {
   metadata <- as.data.frame(gpa$run_data)
   keep_rows <- !is.na(metadata$id) & !is.na(metadata$session) &
     as.character(metadata$id) == as.character(id) &
@@ -388,12 +412,20 @@ comparison_visit_setup <- function(gpa, id, session, models, backend) {
   if (!is.null(metadata$exclude_subject)) metadata <- metadata[metadata$exclude_subject %in% FALSE, , drop = FALSE]
   if (!nrow(metadata) || anyDuplicated(metadata$run_number)) stop("Missing or duplicate eligible runs.")
   metadata <- metadata[order(metadata$run_number), , drop = FALSE]
-  caches <- lapply(models, function(m) comparison_cache(gpa, m, backend, id, session, metadata))
+  caches <- lapply(models, function(m) {
+    mb <- if (!is.null(model_backends)) model_backends[[m]] else NULL
+    comparison_cache(gpa, m, backend, id, session, metadata, model_backends = mb)
+  })
   info <- caches[[1L]]$runs
+  if (!all(vapply(caches, function(c) identical(c$runs$run, info$run), logical(1)))) {
+    stop("Candidates have different retained runs in their BDM caches.")
+  }
   if (!all(vapply(caches, function(c) identical(c$runs, info), logical(1)))) {
     stop("Candidates have different BOLD images, retained volumes, or nuisance inputs.")
   }
-  list(metadata = metadata, caches = caches, info = info)
+  dropped_runs <- setdiff(metadata$run_number, info$run)
+  metadata <- metadata[match(info$run, metadata$run_number), , drop = FALSE]
+  list(metadata = metadata, caches = caches, info = info, dropped_runs = dropped_runs)
 }
 
 comparison_run_nuisance <- function(nuisance, times, drift, n, tr, high_pass_seconds) {
@@ -413,8 +445,8 @@ comparison_run_nuisance <- function(nuisance, times, drift, n, tr, high_pass_sec
 # are finite and non-constant (positive post-nuisance variance) in every run/block.
 comparison_visit_valid_voxels <- function(gpa, id, session, models, backend, target, drift,
                                           censor_column, single_run_gap, high_pass_seconds,
-                                          scale_runs = "auto") {
-  setup <- comparison_visit_setup(gpa, id, session, models, backend)
+                                          scale_runs = "auto", model_backends = NULL) {
+  setup <- comparison_visit_setup(gpa, id, session, models, backend, model_backends = model_backends)
   metadata <- setup$metadata
   info <- setup$info
   n_vox <- length(target$positions)
@@ -470,8 +502,8 @@ comparison_visit_valid_voxels <- function(gpa, id, session, models, backend, tar
 comparison_visit <- function(gpa, id, session, models, backend, target, rho, drift,
                              censor_column, single_run_gap, g, bms, reference, nested, high_pass_seconds,
                              evidence_method = "uip", constant_voxels = "drop", weighting = "voxel",
-                             scale_runs = "auto") {
-  setup <- comparison_visit_setup(gpa, id, session, models, backend)
+                             scale_runs = "auto", model_backends = NULL) {
+  setup <- comparison_visit_setup(gpa, id, session, models, backend, model_backends = model_backends)
   metadata <- setup$metadata
   caches <- setup$caches
   info <- setup$info
@@ -684,7 +716,7 @@ comparison_visit <- function(gpa, id, session, models, backend, target, rho, dri
   if (nested) names(diagnostics) <- models
   list(folds = fold_table, deltas = deltas, evidence = evidence, nested = Filter(Negate(is.null), diagnostics),
        volumes = total_volumes, valid_vox = valid_vox, valid_roi = valid_roi,
-       audit = list(runs = audit, regressors = regressor_names,
+       audit = list(runs = audit, dropped_runs = setup$dropped_runs, regressors = regressor_names,
          caches = vapply(caches, "[[", character(1), "file"),
          evidence = evidence_method, g = if (evidence_method == "uip") g_visit else NA_real_,
          scaling = list(requested = scaling$requested, applied = scaling$applied, runs = scaling$summary),

@@ -764,3 +764,243 @@ test_that("print() and summary() methods format l1_model_comparison objects clea
   expect_false(any(grepl("^BMS ", out_none)))
   expect_null(summary(m_none)$bms)
 })
+
+test_that("participant-level parallelism (ncores > 1) matches sequential execution exactly", {
+  f <- comparison_fixture(withr::local_tempdir(), subjects = c("A", "B", "C", "D"), sessions = 1:2)
+  old_dt <- data.table::getDTthreads()
+  old_omp <- Sys.getenv("OMP_NUM_THREADS", unset = NA_character_)
+
+  set.seed(123)
+  m1 <- compare_l1_models(f$gpa, c("base", "signal", "noise"), f$mask,
+                          weighting = "parcel", bms = "roi_mean", evidence = "zs",
+                          nested = TRUE, bootstrap = 40L, ncores = 1L)
+  set.seed(123)
+  m2 <- compare_l1_models(f$gpa, c("base", "signal", "noise"), f$mask,
+                          weighting = "parcel", bms = "roi_mean", evidence = "zs",
+                          nested = TRUE, bootstrap = 40L, ncores = 2L)
+
+  expect_equal(m1$settings$ncores, 1L)
+  expect_equal(m2$settings$ncores, 2L)
+  expect_equal(m2$group, m1$group, tolerance = 1e-12)
+  expect_equal(m2$subject, m1$subject, tolerance = 1e-12)
+  expect_equal(m2$folds, m1$folds, tolerance = 1e-12)
+  expect_equal(m2$mask_audit, m1$mask_audit)
+  expect_equal(as.numeric(m2$maps$signal), as.numeric(m1$maps$signal), tolerance = 1e-12)
+  expect_equal(m2$bms[["1"]]$models, m1$bms[["1"]]$models, tolerance = 1e-12)
+  expect_equal(m2$bms[["2"]]$assignment, m1$bms[["2"]]$assignment, tolerance = 1e-12)
+  expect_equal(data.table::getDTthreads(), old_dt)
+  expect_equal(Sys.getenv("OMP_NUM_THREADS", unset = NA_character_), old_omp)
+
+  # Parallel constant_voxels = "intersect" pre-scan + scoring matches sequential
+  img_b <- f$gpa$run_data$run_nifti[
+    f$gpa$run_data$id == "B" & f$gpa$run_data$session == 1L & f$gpa$run_data$run_number == 4L
+  ]
+  arr_b <- as.array(RNifti::readNifti(img_b))
+  arr_b[2, 1, 1, ] <- 0
+  RNifti::writeNifti(RNifti::asNifti(arr_b, reference = RNifti::niftiHeader(img_b)), img_b)
+
+  expect_warning(
+    mi1 <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                             constant_voxels = "intersect", bootstrap = 0L, ncores = 1L),
+    "via intersection"
+  )
+  expect_warning(
+    mi2 <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                             constant_voxels = "intersect", bootstrap = 0L, ncores = 2L),
+    "via intersection"
+  )
+  expect_equal(mi2$group, mi1$group, tolerance = 1e-12)
+  expect_equal(as.numeric(mi2$coverage), as.numeric(mi1$coverage))
+  expect_equal(mi2$mask_audit, mi1$mask_audit)
+
+  # Parallel error handling (on_error = "stop" and "exclude") matches sequential
+  f_err <- comparison_fixture(withr::local_tempdir(), subjects = c("A", "B", "C", "D"), sessions = 1L)
+  bad_dir <- get_output_directory(gpa = f_err$gpa, glm_software = "afni", id = "C", session = 1L, l1_model = "base")
+  unlink(file.path(bad_dir, "base_bdm_setup.RData"))
+  expect_error(
+    compare_l1_models(f_err$gpa, c("base", "signal"), f_err$mask, rho = 0,
+                      on_error = "stop", bootstrap = 0L, ncores = 2L),
+    "Participant C, session 1: Missing L1 design cache"
+  )
+  expect_warning(
+    me1 <- compare_l1_models(f_err$gpa, c("base", "signal"), f_err$mask, rho = 0,
+                             on_error = "exclude", bootstrap = 0L, ncores = 1L),
+    "exclusion"
+  )
+  expect_warning(
+    me2 <- compare_l1_models(f_err$gpa, c("base", "signal"), f_err$mask, rho = 0,
+                             on_error = "exclude", bootstrap = 0L, ncores = 2L),
+    "exclusion"
+  )
+  expect_equal(me2$exclusions, me1$exclusions)
+  expect_equal(me2$group, me1$group, tolerance = 1e-12)
+  expect_equal(me2$subject, me1$subject, tolerance = 1e-12)
+
+  # Parallel chunked voxelwise BMS matches single-core C++ BMS identically
+  set.seed(404)
+  n_sub <- 12L; k <- 3L; n_vox <- 2200L
+  ev_sub <- lapply(seq_len(n_sub), function(i) {
+    list("1" = list(evidence = matrix(rnorm(n_vox * k), nrow = n_vox, ncol = k)))
+  })
+  names(ev_sub) <- paste0("S", seq_len(n_sub))
+  as_vec <- function(x) x
+  p1 <- comparison_population(ev_sub, "voxelwise", 1L, n_vox, c("m1", "m2", "m3"), as_vec, ncores = 1L)
+  p2 <- comparison_population(ev_sub, "voxelwise", 1L, n_vox, c("m1", "m2", "m3"), as_vec, ncores = 2L)
+  expect_equal(p2$bor, p1$bor, tolerance = 1e-12)
+  expect_equal(p2$protected_exceedance$m2, p1$protected_exceedance$m2, tolerance = 1e-12)
+  expect_equal(p2$frequency$m1, p1$frequency$m1, tolerance = 1e-12)
+})
+
+test_that("multi-backend gpa selection and allow_bdm_refit for standard FSL and SPM work cleanly", {
+  # 1. Multi-backend gpa (fsl + afni) with caches stored under the first backend (fsl),
+  #    matching setup_l1_models()'s ensure_l1_output_dir() behavior.
+  root <- withr::local_tempdir()
+  f <- comparison_fixture(root, sessions = 1L)
+  f$gpa$glm_software <- c("fsl", "afni")
+  f$gpa$use_preconvolve <- TRUE
+  f$gpa$output_locations <- list(
+    feat_l1_directory = file.path("{gpa$output_directory}", "feat_l1", "sub-{id}", "ses-{session}", "{l1_model}"),
+    afni_l1_directory = file.path("{gpa$output_directory}", "afni_l1", "sub-{id}", "ses-{session}", "{l1_model}"),
+    spm_l1_directory = file.path("{gpa$output_directory}", "spm_l1", "sub-{id}", "ses-{session}", "{l1_model}")
+  )
+  # Move BDM caches from afni_l1 to feat_l1 (first backend in glm_software)
+  for (id in c("A", "B")) {
+    for (m in c("base", "signal")) {
+      src_dir <- get_output_directory(gpa = f$gpa, glm_software = "afni", id = id, session = 1L, l1_model = m)
+      dst_dir <- get_output_directory(gpa = f$gpa, glm_software = "fsl", id = id, session = 1L, l1_model = m)
+      dir.create(dst_dir, recursive = TRUE)
+      file.rename(file.path(src_dir, paste0(m, "_bdm_setup.RData")),
+                  file.path(dst_dir, paste0(m, "_bdm_setup.RData")))
+    }
+  }
+
+  # With two compatible backends and backend = NULL, require explicit selection
+  expect_error(
+    compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0, bootstrap = 0L),
+    "Multiple compatible L1 backends"
+  )
+  # Selecting backend = "afni" finds the shared BDM cache under primary backend "fsl"
+  m_afni <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                              bootstrap = 0L, backend = "afni")
+  expect_equal(m_afni$settings$backend, "afni")
+  expect_false(m_afni$settings$bdm_refit)
+  expect_equal(m_afni$group$model[1L], "signal")
+
+  # Selecting an unconfigured backend errors explicitly
+  expect_error(
+    compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0, bootstrap = 0L, backend = "spm"),
+    "not configured for candidate model"
+  )
+
+  # When use_preconvolve = FALSE on c("fsl", "afni"), backend = NULL auto-selects the unique compatible "afni"
+  f$gpa$use_preconvolve <- FALSE
+  m_auto <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0, bootstrap = 0L)
+  expect_equal(m_auto$settings$backend, "afni")
+  expect_equal(m_auto$group, m_afni$group, tolerance = 1e-12)
+
+  # 2. Standard (non-preconvolved) FSL requires allow_bdm_refit = TRUE
+  f$gpa$glm_software <- "fsl"
+  expect_error(
+    compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0, bootstrap = 0L),
+    "allow_bdm_refit = TRUE"
+  )
+  m_fsl_refit <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0,
+                                   censor_column = "afni_censor_file",
+                                   bootstrap = 0L, allow_bdm_refit = TRUE)
+  expect_equal(m_fsl_refit$settings$backend, "fsl")
+  expect_true(m_fsl_refit$settings$bdm_refit)
+  expect_equal(m_fsl_refit$group, m_afni$group, tolerance = 1e-12)
+  expect_true(any(grepl("fsl \\(bdm_refit\\)", capture.output(print(summary(m_fsl_refit))))))
+
+  # 3. Separate-session SPM requires allow_bdm_refit = TRUE; pooled SPM is always rejected
+  f_spm <- comparison_fixture(withr::local_tempdir(), sessions = 1L)
+  f_spm$gpa$glm_software <- "spm"
+  f_spm$gpa$output_locations <- list(
+    spm_l1_directory = file.path("{gpa$output_directory}", "spm_l1", "sub-{id}", "ses-{session}", "{l1_model}")
+  )
+  for (id in c("A", "B")) {
+    for (m in c("base", "signal")) {
+      src_dir <- get_output_directory(gpa = f_spm$gpa, glm_software = "afni", id = id, session = 1L, l1_model = m)
+      dst_dir <- get_output_directory(gpa = f_spm$gpa, glm_software = "spm", id = id, session = 1L, l1_model = m)
+      dir.create(dst_dir, recursive = TRUE)
+      file.rename(file.path(src_dir, paste0(m, "_bdm_setup.RData")),
+                  file.path(dst_dir, paste0(m, "_bdm_setup.RData")))
+    }
+  }
+  expect_error(
+    compare_l1_models(f_spm$gpa, c("base", "signal"), f_spm$mask, rho = 0, bootstrap = 0L),
+    "allow_bdm_refit = TRUE"
+  )
+  m_spm <- compare_l1_models(f_spm$gpa, c("base", "signal"), f_spm$mask, rho = 0,
+                             censor_column = "afni_censor_file",
+                             bootstrap = 0L, allow_bdm_refit = TRUE)
+  expect_equal(m_spm$settings$backend, "spm")
+  expect_true(m_spm$settings$bdm_refit)
+  expect_equal(m_spm$group$model[1L], "signal")
+  expect_equal(m_spm$group, m_afni$group, tolerance = 1e-12)
+
+  f_spm$gpa$glm_settings <- list(spm = list(l1_session_mode = "pooled"))
+  expect_error(
+    compare_l1_models(f_spm$gpa, c("base", "signal"), f_spm$mask, rho = 0,
+                      bootstrap = 0L, allow_bdm_refit = TRUE),
+    "Pooled-session SPM"
+  )
+})
+
+test_that("runs dropped during L1 setup (e.g., missing events) align cleanly and preserve censor mapping", {
+  root <- withr::local_tempdir()
+  f <- comparison_fixture(root, sessions = 1L, runs = c(1L, 2L, 3L))
+  f$gpa$run_data$run_nifti_present <- TRUE
+
+  # Give run 2 a completely different censor vector (censors vol 10 instead of vol 3) so
+  # mis-indexing metadata[[censor_column]][i] after dropping run 2 would fail loudly on the 1e6 artifact at vol 3!
+  a_run2_censor <- f$gpa$run_data$afni_censor_file[
+    f$gpa$run_data$id == "A" & f$gpa$run_data$run_number == 2L
+  ]
+  utils::write.table(as.integer(seq_len(45L) != 10L), a_run2_censor,
+                     row.names = FALSE, col.names = FALSE)
+
+  # Simulate drop_runs_without_events() having dropped run 2 for Participant A in ALL candidate caches
+  for (m in c("base", "signal")) {
+    dir <- get_output_directory(gpa = f$gpa, glm_software = "afni", id = "A", session = 1L, l1_model = m)
+    cache_file <- file.path(dir, paste0(m, "_bdm_setup.RData"))
+    env <- new.env(parent = emptyenv())
+    load(cache_file, envir = env)
+    keep <- env$d_obj$runs_to_output != 2L
+    env$d_obj$runs_to_output <- env$d_obj$runs_to_output[keep]
+    env$d_obj$run_nifti <- env$d_obj$run_nifti[keep]
+    env$d_obj$run_volumes <- env$d_obj$run_volumes[keep]
+    env$d_obj$design_convolved <- env$d_obj$design_convolved[names(env$d_obj$design_convolved) != "run_number2"]
+    mr_df <- f$gpa$run_data[f$gpa$run_data$id == "A" & f$gpa$run_data$run_number != 2L, , drop = FALSE]
+    d_obj <- env$d_obj
+    save(d_obj, mr_df, file = cache_file)
+  }
+
+  m_drop_run <- compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0, bootstrap = 0L)
+  expect_equal(m_drop_run$group$model[1L], "signal")
+  expect_equal(names(m_drop_run$audit$A[["1"]]$runs), c("1", "3"))
+  expect_equal(m_drop_run$audit$A[["1"]]$dropped_runs, 2L)
+  expect_equal(length(m_drop_run$audit$B[["1"]]$dropped_runs), 0L)
+  # Run 3 must still have used run 3's censor file (excluding vol 3, NOT vol 10)
+  expect_equal(m_drop_run$audit$A[["1"]]$runs[["3"]]$volumes, (1:45)[-3])
+  expect_equal(summary(m_drop_run)$overview$n_dropped_runs, 1L)
+  expect_true(any(grepl("absent from BDM caches", capture.output(print(summary(m_drop_run))))))
+
+  # If only ONE candidate cache dropped run 2, fail closed instead of comparing mismatched run sets
+  dir_b <- get_output_directory(gpa = f$gpa, glm_software = "afni", id = "B", session = 1L, l1_model = "base")
+  cache_b <- file.path(dir_b, "base_bdm_setup.RData")
+  env_b <- new.env(parent = emptyenv())
+  load(cache_b, envir = env_b)
+  keep_b <- env_b$d_obj$runs_to_output != 2L
+  env_b$d_obj$runs_to_output <- env_b$d_obj$runs_to_output[keep_b]
+  env_b$d_obj$run_nifti <- env_b$d_obj$run_nifti[keep_b]
+  env_b$d_obj$run_volumes <- env_b$d_obj$run_volumes[keep_b]
+  env_b$d_obj$design_convolved <- env_b$d_obj$design_convolved[names(env_b$d_obj$design_convolved) != "run_number2"]
+  d_obj <- env_b$d_obj
+  save(d_obj, file = cache_b)
+
+  expect_error(
+    compare_l1_models(f$gpa, c("base", "signal"), f$mask, rho = 0, bootstrap = 0L),
+    "different retained runs"
+  )
+})
