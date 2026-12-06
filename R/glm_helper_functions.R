@@ -617,7 +617,7 @@ get_beta_series <- function(inputs, roimask, n_bs=50) {
       #system.time(run_fsl_command(paste("fslmerge -t", concat_file, paste(copes, collapse=" "))))
       #system.time(cout <- readNIfTI(concat_file, reorient=FALSE)@.Data)
 
-      cout <- do.call(abind, list(along=4, lapply(copes, function(x) { readNIfTI(x, reorient=FALSE)@.Data })))
+      cout <- do.call(abind, list(along=4, lapply(copes, function(x) { oro.nifti::readNIfTI(x, reorient=FALSE)@.Data })))
       beta_series_cluster_means <- get_cluster_means(roimask, cout)
       beta_melt <- mat2df(as.matrix(beta_series_cluster_means), value_name="bs_value", varnames=c("trial", "cluster_number")) %>%
         mutate(feat_input_id=i, run=runnum)
@@ -2019,11 +2019,11 @@ respecify_l2_models_by_subject <- function(mobj, data, split_on = c("id", "sessi
   }
 
   dsplit[, cope_list := list(cope_list)]
-  dsplit[, contrasts := list(contrast_list)]
+  dsplit[, "contrasts" := list(contrast_list)]
   dsplit[, model_matrix := list(model_matrix_list)]
   dsplit[, n_l2_copes := n_l2_copes]
   dsplit[, grouping_scope := ifelse("session" %in% split_on, "id_session", "id")]
-  dsplit[, dt := NULL] # no longer need original split data
+  dsplit[, "dt" := NULL] # no longer need original split data
 
   mobj$by_subject <- dsplit
   return(mobj)

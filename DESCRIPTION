@@ -41,7 +41,6 @@ Imports:
     estimability,
     foreach,
     fmri,
-    formula.tools,
     future,
     future.batchtools,
     fs,
@@ -55,8 +54,6 @@ Imports:
     orthopolynom,
     lgr,
     lubridate,
-    lme4,
-    lmerTest,
     MASS,
     matlabr,
     methods,
@@ -76,6 +73,8 @@ Imports:
     yaml
 Suggests:
     knitr,
+    lme4,
+    lmerTest,
     pkgload,
     pTFCE (>= 0.4.0),
     rmarkdown,

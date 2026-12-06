@@ -1,8 +1,4 @@
 
-## RcppArmadillo/Armadillo now requires C++14 or later.
-##
-CXX_STD = CXX14
-
 #commented this out to avoid -fopenmp errors
 #PKG_CXXFLAGS = $(SHLIB_OPENMP_CXXFLAGS) 
 #PKG_LIBS = $(SHLIB_OPENMP_CXXFLAGS) $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)

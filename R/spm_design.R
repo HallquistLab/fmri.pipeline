@@ -949,7 +949,7 @@ generate_spm_mat <- function(bdm, ts_files=NULL, output_dir="spm_out",
       if (length(ureg) > 1L) {
         #determine eventness and parametric modulator(s)
         utimes <- do.call(cbind, lapply(ureg, function(r) { r[,"onset"] }))
-        stopifnot(all(na.omit(apply(utimes, 1, function(x) { sd(x) }) < 1e-3))) #make sure that all times are the same (within rounding error)
+        stopifnot(all(na.omit(apply(utimes, 1, function(x) { stats::sd(x) }) < 1e-3))) #make sure that all times are the same (within rounding error)
 
         if (sum(which_1) > 1L) {
           stop("More than one unit-height regressor for event: ", u)
