@@ -13,7 +13,7 @@ articles:
   quickstart: quickstart.html
   whole-brain: whole-brain.html
   yaml-model-specification: yaml-model-specification.html
-last_built: 2026-12-05T19:09Z
+last_built: 2026-12-06T03:35Z
 urls:
   reference: https://hallquistlab.github.io/fmri.pipeline/reference
   article: https://hallquistlab.github.io/fmri.pipeline/articles
