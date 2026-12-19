@@ -2694,7 +2694,30 @@ hours_to_dhms <- function(hours, frac=FALSE) {
   return(str)
 }
 
-#' helper function to refresh l3 model status and save gpa object from batch pipeline back to its cache
+# Write to the same filesystem so the rename publishes a complete RDS or
+# leaves the previous checkpoint intact. Never copy over a live cache.
+save_gpa_checkpoint <- function(gpa) {
+  path <- gpa$output_locations$object_cache
+  checkmate::assert_string(path, min.chars = 1L)
+  tmp <- tempfile(pattern = paste0(".", basename(path), "-"), tmpdir = dirname(path))
+  on.exit(unlink(tmp), add = TRUE)
+  saveRDS(gpa, tmp)
+  # Keep the original cache permissions when the batch umask differs.
+  if (file.exists(path) && !Sys.chmod(tmp, mode = file.mode(path), use_umask = FALSE)) {
+    stop("Could not preserve GPA checkpoint permissions at ", path, call. = FALSE)
+  }
+  if (!file.rename(tmp, path)) {
+    stop("Could not replace GPA checkpoint at ", path, call. = FALSE)
+  }
+  invisible(path)
+}
+
+#' Save merged model setups and refresh pipeline status
+#'
+#' Cleanup atomically saves the merged GPA to \code{gpa$output_locations$object_cache}
+#' before scanning outputs and again after all three levels have refreshed.
+#' If cleanup stops during a scan, the saved model tables are available but
+#' their status fields may still reflect the backend jobs' last updates.
 #' 
 #' @param gpa a glm_pipeline_arguments object
 #' @param backend_cache_paths optional named character vector of backend cache files to merge
@@ -2713,13 +2736,13 @@ cleanup_glm_pipeline <- function(gpa, backend_cache_paths = NULL) {
     gpa <- merge_backend_caches(gpa, backend_cache_paths, lg = lg)
   }
 
+  # Refresh can take longer than the allocation on large shared filesystems.
+  # Keep the complete model tables available even if a scan is interrupted.
+  save_gpa_checkpoint(gpa)
   gpa <- refresh_glm_status(gpa, level = 1L, lg = lg)
   gpa <- refresh_glm_status(gpa, level = 2L, lg = lg)
   gpa <- refresh_glm_status(gpa, level = 3L, lg = lg)
-  res <- tryCatch(saveRDS(gpa, file = gpa$output_locations$object_cache), error = function(e) {
-    lg$error("Could not save gpa object to file: %s", gpa$output_locations$object_cache)
-    return(NULL)
-  })
+  save_gpa_checkpoint(gpa)
 
   # replace copied L1 niftis with symlinks to the corresponding file
   if (isTRUE(gpa$glm_settings$fsl$replace_l1_nifti_symlink)) {

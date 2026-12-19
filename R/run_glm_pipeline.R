@@ -34,6 +34,9 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
   checkmate::assert_character(l3_model_names, null.ok = TRUE)
   checkmate::assert_character(glm_software, null.ok = TRUE)
   checkmate::assert_flag(run_fwe)
+  # Older saved GPAs predate the cleanup setting.
+  cleanup_time <- gpa$parallel$cleanup_time %||% "2:00:00"
+  checkmate::assert_string(cleanup_time, pattern = "^([0-9]+-)?[0-9]+:[0-5][0-9]:[0-5][0-9]$")
 
   lg <- lgr::get_logger("glm_pipeline/run_glm_pipeline")
   lg$set_threshold(gpa$lgr_threshold)
@@ -685,7 +688,7 @@ l3_model_names = "prompt", glm_software = NULL, level_backends = NULL, backend_o
 
   cleanup_batch <- job_template$copy(
     job_name = "cleanup_glm", n_cpus = 1,
-    wall_time = "30:00", # 30 minutes should be plenty
+    wall_time = cleanup_time,
     r_code = cleanup_code
   )
 

@@ -357,6 +357,7 @@ setup_parallel_settings <- function(gpa, lg = NULL) {
 
   # time for finalize_pipeline_configuration in run_glm_pipeline
   if (is.null(gpa$parallel$finalize_time)) gpa$parallel$finalize_time <- "6:00:00" # 6.0 hours (includes run truncation, which is slow)
+  if (is.null(gpa$parallel$cleanup_time)) gpa$parallel$cleanup_time <- "2:00:00"
   if (is.null(gpa$parallel$l1_setup_time)) gpa$parallel$l1_setup_time <- "4:00:00" # 4.0 hours
 
   # 14 hours for l2 setup and execution to clear scheduler (all jobs)

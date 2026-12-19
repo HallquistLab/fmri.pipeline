@@ -79,6 +79,8 @@ setOldClass(c("bg_trial_data", "data.frame"))
 #'   The default AFNI estimator is REML. Configure SPM with your local installation path.
 #' @param confound_settings Confound-file and censoring settings.
 #' @param parallel Parallelization, scheduler, and compute environment settings.
+#'   Set \code{parallel$cleanup_time} to the scheduler time limit for merging
+#'   backend results and refreshing job status (default \code{"2:00:00"}).
 #'   Supply shell commands in \code{parallel$compute_environment} or use
 #'   \code{\link{setup_compute_environment}} after creating the analysis object.
 #' @param lgr_threshold The logging threshold used to determine whether to output messages of different severity to

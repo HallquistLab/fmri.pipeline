@@ -646,7 +646,10 @@ resolve_afni_output_dataset <- function(afni_out) {
 
 #' Function to combine Feat L3 analyses into AFNI BRIK+HEAD files according to user-specified combinations
 #' @param gpa a glm_pipeline_arguments object having a populated l3_model_setup field. The L3 analyses should also
-#'   be complete (i.e., after run_glm_pipeline).
+#'   be complete (i.e., after run_glm_pipeline). If cleanup stopped before
+#'   saving the model tables, load \code{run_pipeline_cache_fsl.RData} from
+#'   \code{gpa$batch_run$batch_directory} into a separate environment. Verify
+#'   the sequence ID and completed L3 outputs before using its \code{gpa}.
 #' @param feat_l3_combined_filename a glue expression for the path and filename prefix
 #' @param feat_l3_combined_briknames a glue expression for naming the subbriks in the AFNI output
 #' @param template_brain an optional filename for the MNI template that should be used as an underlay in AFNI. This
@@ -693,6 +696,24 @@ resolve_afni_output_dataset <- function(afni_out) {
 #' @importFrom glue glue_data
 combine_feat_l3_to_afni <- function(gpa, feat_l3_combined_filename=NULL, feat_l3_combined_briknames=NULL, template_brain=NULL) {
   checkmate::assert_class(gpa, "glm_pipeline_arguments")
+  setup <- if (is.list(gpa$l3_model_setup)) gpa$l3_model_setup[["fsl"]]
+  required <- c(
+    "l1_model", "l1_cope_name",
+    if (isTRUE(gpa$multi_run)) c("l2_model", "l2_cope_name"),
+    "l3_model", "feat_dir"
+  )
+  if (!is.data.frame(setup) || nrow(setup) == 0L || !all(required %in% names(setup))) {
+    stop(
+      "Missing or incomplete FSL L3 metadata in gpa$l3_model_setup$fsl. ",
+      "Check that FSL L3 finished and reload the GPA after cleanup_glm. ",
+      "If cleanup was interrupted, load run_pipeline_cache_fsl.RData from ",
+      "this run's gpa$batch_run$batch_directory into a separate environment ",
+      "and use its gpa after verifying the batch and L3 outputs.",
+      call. = FALSE
+    )
+  }
+  meta_df <- dplyr::select(setup, dplyr::all_of(required))
+
   if (!is.null(template_brain)) {
     checkmate::assert_file_exists(template_brain)
     template_ext <- sub(".*(\\.nii(\\.gz)*)", "\\1", template_brain, perl=TRUE)
@@ -709,23 +730,15 @@ combine_feat_l3_to_afni <- function(gpa, feat_l3_combined_filename=NULL, feat_l3
   checkmate::assert_string(feat_l3_combined_filename)
   checkmate::assert_string(feat_l3_combined_briknames)
 
-  # run the gfeat -> afni conversion for each cope*.feat directory in the corresponding l3 .gfeat folder
-  # l3_stats <- lapply(gpa$l3_model_setup$fsl$feat_dir, gfeat_stats_to_brik, level = 3)
-
-  # Get a list of information about each cope1.feat directory in the .gfeat folder.
-  # Note: in the current implementation of l3 analysis, the cope1.feat folder in the l3 .gfeat folder always corresponds
-  # to the single lower-level cope that was fed forward for group analysis. This relates to the 'Inputs are lower-level
-  # FEAT directories' (many .feat folders in .gfeat) versus 'Inputs are 3D cope images from FEAT directores' (one .feat folder).
-  l3_stats <- lapply(file.path(gpa$l3_model_setup$fsl$feat_dir, "cope1.feat"), read_feat_dir, what = "stat_files") #don't parse text files
-
-  if (isTRUE(gpa$multi_run)) {
-    meta_df <- gpa$l3_model_setup$fsl %>% dplyr::select("l1_model", "l1_cope_name", "l2_model", "l2_cope_name", "l3_model", "feat_dir")
-  } else {
-    meta_df <- gpa$l3_model_setup$fsl %>% dplyr::select("l1_model", "l1_cope_name", "l3_model", "feat_dir")
-  }
+  # Each L3 group analysis receives one lower-level cope.
+  l3_stats <- lapply(file.path(meta_df$feat_dir, "cope1.feat"), read_feat_dir, what = "stat_files")
 
   # note that keep_empty = FALSE will drop any .feat folder that failed to be parsed (usually a failed run)
-  meta_df$cope_df <- lapply(l3_stats, "[[", "cope_df") # add a list-column, then unnest to expand
+  meta_df$cope_df <- lapply(l3_stats, "[[", "cope_df")
+  if (!any(vapply(meta_df$cope_df, NROW, integer(1)) > 0L)) {
+    stop("No readable FSL L3 statistics. Check the cope1.feat/stats directories under ",
+         "gpa$l3_model_setup$fsl$feat_dir before conversion.", call. = FALSE)
+  }
   meta_df <- meta_df %>% unnest(cols="cope_df", keep_empty = FALSE) %>% # expand so that multiple rows of copes in cope_df are added
     dplyr::rename(l3_cope_name = "contrast_name", l3_cope_number = "cope_number")
 

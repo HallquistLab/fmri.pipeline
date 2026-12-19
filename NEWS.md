@@ -1,3 +1,14 @@
+# fmri.pipeline (development version)
+
+* Pipeline cleanup saves the merged GPA atomically before refreshing status
+  and again after all scans finish. Set `gpa$parallel$cleanup_time` to change
+  the new two-hour scheduler limit.
+* `combine_feat_l3_to_afni()` explains how to recover missing FSL L3 metadata
+  from the matching batch cache if cleanup was interrupted.
+* When Slurm accounting is available, `get_tracked_job_status()` and
+  `diagnose_pipeline()` record confirmed scheduler failures in SQLite.
+  Use `get_tracked_job_status(..., reconcile = FALSE)` for a read-only query.
+
 # fmri.pipeline 0.5-2
 
 ## Level-1 task model comparison and Bayesian model selection

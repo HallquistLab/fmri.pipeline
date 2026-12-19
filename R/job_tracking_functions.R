@@ -200,7 +200,9 @@ update_tracked_job_status <- function(sqlite_db = NULL, job_id = NULL, status, c
   if (cascade) {
     if (is.numeric(exclude)) exclude <- as.character(exclude)
 
-    status_tree <- fmri.pipeline::get_tracked_job_status(job_id, return_children = TRUE, sqlite_db = sqlite_db) # retreive current job and children
+    status_tree <- fmri.pipeline::get_tracked_job_status(
+      job_id, return_children = TRUE, sqlite_db = sqlite_db, reconcile = FALSE
+    )
     job_ids <- status_tree$job_id # get list of job ids
 
     for (child_job in setdiff(job_ids, c(job_id, exclude))) {
@@ -213,9 +215,49 @@ update_tracked_job_status <- function(sqlite_db = NULL, job_id = NULL, status, c
 
 }
 
+# A scheduler kill can bypass the worker's final SQLite update. Check only
+# the requested jobs, and never infer failure from a missing accounting row.
+reconcile_slurm_failures <- function(con, jobs) {
+  active <- jobs$status %in% c("QUEUED", "STARTED") &
+    jobs$scheduler %in% c("slurm", "sbatch") & grepl("^[0-9]+$", jobs$job_id)
+  if (!any(active)) return(FALSE)
+
+  pending <- jobs[active, c("id", "job_id", "time_submitted")]
+  accounting <- slurm_job_status(pending$job_id)
+  if (!all(c("JobID", "Submit", "End", "State") %in% names(accounting))) return(FALSE)
+
+  # Slurm can reuse numeric IDs. Require a unique record submitted close to
+  # the time the client recorded sbatch's response.
+  ids <- accounting$JobID
+  unique_id <- !duplicated(ids) & !duplicated(ids, fromLast = TRUE)
+  rows <- match(ids, pending$job_id)
+  submitted <- as.POSIXct(accounting$Submit, format = "%Y-%m-%dT%H:%M:%S")
+  recorded <- as.POSIXct(pending$time_submitted[rows], format = "%Y-%m-%d %H:%M:%S")
+  ended <- as.POSIXct(accounting$End, format = "%Y-%m-%dT%H:%M:%S")
+  failed <- which(unique_id & classify_slurm_state(accounting$State) == "failed" &
+                    abs(as.numeric(difftime(submitted, recorded, units = "secs"))) <= 300 &
+                    ended >= submitted)
+  if (!length(failed)) return(FALSE)
+
+  # A worker may have finished while sacct was running. Preserve terminal
+  # statuses and leave dependent jobs to report their own outcome.
+  RSQLite::sqliteSetBusyHandler(con, get_default_sqlite_busy_timeout())
+  DBI::dbWithTransaction(con, {
+    DBI::dbExecute(con, paste(
+      "UPDATE job_tracking SET status = 'FAILED', time_ended = ?",
+      "WHERE id = ? AND job_id = ? AND status IN ('QUEUED', 'STARTED')"
+    ), params = list(as.character(ended[failed]), pending$id[rows[failed]], ids[failed]))
+  })
+  TRUE
+}
+
 #' Query job status in tracking SQLite database
 #'
-#' @param job_id The job id for which to retreive the status
+#' @param job_id The job id for which to retrieve the status
+#' @param reconcile When \code{sacct} is available, check queued and started
+#'   Slurm jobs for confirmed scheduler failures, including timeouts. Record
+#'   these as \code{FAILED} with the scheduler end time in SQLite. Set to
+#'   \code{FALSE} for a read-only query without contacting Slurm.
 #' @param sqlite_db Character string of sqlite database
 #' @param return_children Return child jobs of this job
 #' @param return_parent Return parent jobs of this job
@@ -226,9 +268,9 @@ update_tracked_job_status <- function(sqlite_db = NULL, job_id = NULL, status, c
 #' @importFrom RSQLite SQLite
 #' @export
 get_tracked_job_status <- function(job_id = NULL, return_children = FALSE, return_parent = FALSE,
-                                   sequence_id = NULL, sqlite_db) {
-
-  on.exit(try(dbDisconnect(con)))
+                                   sequence_id = NULL, sqlite_db,
+                                   reconcile = nzchar(Sys.which("sacct"))) {
+  checkmate::assert_flag(reconcile)
   if (!checkmate::test_file_exists(sqlite_db)) {
     warning("Cannot find SQLite database at: ", sqlite_db)
   }
@@ -259,7 +301,15 @@ get_tracked_job_status <- function(job_id = NULL, return_children = FALSE, retur
   }
 
   con <- dbConnect(RSQLite::SQLite(), sqlite_db)
+  on.exit(dbDisconnect(con), add = TRUE)
   df <- dbGetQuery(con, str, param = param)
+  if (reconcile && nrow(df) > 0L) {
+    updated <- tryCatch(reconcile_slurm_failures(con, df), error = function(e) {
+      warning("Could not reconcile Slurm jobs: ", conditionMessage(e), call. = FALSE)
+      FALSE
+    })
+    if (updated) df <- dbGetQuery(con, str, param = param)
+  }
 
   # rehydrate job_obj back into R6 class
   if (nrow(df) > 0L) df$job_obj <- lapply(df$job_obj, function(x) if (!is.null(x)) unserialize(x))

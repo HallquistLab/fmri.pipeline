@@ -13,7 +13,10 @@ combine_feat_l3_to_afni(
 }
 \arguments{
 \item{gpa}{a glm_pipeline_arguments object having a populated l3_model_setup field. The L3 analyses should also
-be complete (i.e., after run_glm_pipeline).}
+be complete (i.e., after run_glm_pipeline). If cleanup stopped before
+saving the model tables, load \code{run_pipeline_cache_fsl.RData} from
+\code{gpa$batch_run$batch_directory} into a separate environment. Verify
+the sequence ID and completed L3 outputs before using its \code{gpa}.}
 
 \item{feat_l3_combined_filename}{a glue expression for the path and filename prefix}
 

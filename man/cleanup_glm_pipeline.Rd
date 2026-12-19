@@ -2,7 +2,7 @@
 % Please edit documentation in R/glm_helper_functions.R
 \name{cleanup_glm_pipeline}
 \alias{cleanup_glm_pipeline}
-\title{helper function to refresh l3 model status and save gpa object from batch pipeline back to its cache}
+\title{Save merged model setups and refresh pipeline status}
 \usage{
 cleanup_glm_pipeline(gpa, backend_cache_paths = NULL)
 }
@@ -15,5 +15,8 @@ cleanup_glm_pipeline(gpa, backend_cache_paths = NULL)
 a refreshed version of the gpa object
 }
 \description{
-helper function to refresh l3 model status and save gpa object from batch pipeline back to its cache
+Cleanup atomically saves the merged GPA to \code{gpa$output_locations$object_cache}
+before scanning outputs and again after all three levels have refreshed.
+If cleanup stops during a scan, the saved model tables are available but
+their status fields may still reflect the backend jobs' last updates.
 }

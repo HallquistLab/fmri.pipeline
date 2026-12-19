@@ -48,29 +48,7 @@ wait_for_job <- function(job_ids, repolling_interval = 60, max_wait = 60 * 60 * 
   get_job_status <- function() { # use variables in parent environment
     if (scheduler %in% c("slurm", "sbatch")) {
       status <- slurm_job_status(job_ids)
-      state <- vapply(status$State, function(x) {
-        # sacct can append a cancelling user ("CANCELLED by 123") or a
-        # truncation marker. Compare the base state, not that display text.
-        x <- sub("[+[:space:]].*$", "", toupper(trimws(x)))
-        switch(x,
-          "BOOT_FAIL" = "failed",
-          "CANCELLED" = "failed",
-          "COMPLETED" = "complete",
-          "DEADLINE" = "failed",
-          "FAILED" = "failed",
-          "NODE_FAIL" = "failed",
-          "OUT_OF_MEMORY" = "failed",
-          "PENDING" = "queued",
-          "PREEMPTED" = "failed",
-          "RUNNING" = "running",
-          "REQUEUED" = "queued",
-          "REVOKED" = "failed",
-          "SUSPENDED" = "suspended",
-          "TIMEOUT" = "failed",
-          "MISSING" = "missing",
-          "unknown"
-        )
-      }, character(1))    
+      state <- classify_slurm_state(status$State)
     } else if (scheduler %in% c("sh", "local")) {
       status <- local_job_status(job_ids)
       state <- vapply(status$STAT, function(x) {
@@ -167,6 +145,21 @@ wait_for_job <- function(job_ids, repolling_interval = 60, max_wait = 60 * 60 * 
   return(invisible(ret_code))
 }
 
+# Share terminal-state handling between live polling and tracker recovery.
+classify_slurm_state <- function(state) {
+  # sacct can append a cancelling user or a truncation marker.
+  state <- sub("[+[:space:]].*$", "", toupper(trimws(state)))
+  result <- rep("unknown", length(state))
+  result[state %in% c("BOOT_FAIL", "CANCELLED", "DEADLINE", "FAILED", "NODE_FAIL",
+                      "OUT_OF_MEMORY", "PREEMPTED", "REVOKED", "TIMEOUT")] <- "failed"
+  result[state %in% c("PENDING", "REQUEUED")] <- "queued"
+  result[state %in% "RUNNING"] <- "running"
+  result[state %in% "COMPLETED"] <- "complete"
+  result[state %in% "SUSPENDED"] <- "suspended"
+  result[state %in% "MISSING"] <- "missing"
+  result
+}
+
 # calls sacct with a job list
 slurm_job_status <- function(job_ids = NULL, user = NULL, sacct_format = "jobid,submit,timelimit,start,end,state") {
   if (!is.null(job_ids)) {
@@ -211,7 +204,8 @@ slurm_job_status <- function(job_ids = NULL, user = NULL, sacct_format = "jobid,
     # data.table::fread will break down (see Github issue )
     out <- readr::read_delim(I(res), delim = "|", show_col_types = FALSE)
   } else {
-    out <- data.table::fread(text = res, data.table=FALSE)
+    # Keep local scheduler timestamps as text (fread otherwise assumes UTC).
+    out <- data.table::fread(text = res, data.table = FALSE, colClasses = "character")
   }
 
   # Check required fields
