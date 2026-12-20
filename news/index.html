@@ -30,9 +30,16 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/0.5-2/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/master/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="fmripipeline-development-version">fmri.pipeline (development version)<a class="anchor" aria-label="anchor" href="#fmripipeline-development-version"></a></h2>
+<ul><li>Pipeline cleanup saves the merged GPA atomically before refreshing status and again after all scans finish. Set <code>gpa$parallel$cleanup_time</code> to change the new two-hour scheduler limit.</li>
+<li>
+<code><a href="../reference/combine_feat_l3_to_afni.html">combine_feat_l3_to_afni()</a></code> explains how to recover missing FSL L3 metadata from the matching batch cache if cleanup was interrupted.</li>
+<li>When Slurm accounting is available, <code><a href="../reference/get_tracked_job_status.html">get_tracked_job_status()</a></code> and <code><a href="../reference/diagnose_pipeline.html">diagnose_pipeline()</a></code> record confirmed scheduler failures in SQLite. Use <code>get_tracked_job_status(..., reconcile = FALSE)</code> for a read-only query.</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.5-2" id="fmripipeline-05-2">fmri.pipeline 0.5-2<a class="anchor" aria-label="anchor" href="#fmripipeline-05-2"></a></h2>
 <div class="section level3">

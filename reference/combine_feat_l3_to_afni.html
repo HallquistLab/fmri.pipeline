@@ -30,7 +30,7 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Function to combine Feat L3 analyses into AFNI BRIK+HEAD files according to user-specified combinations</h1>
-      <small class="dont-index">Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/0.5-2/R/fsl_helper_functions.R" class="external-link"><code>R/fsl_helper_functions.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/master/R/fsl_helper_functions.R" class="external-link"><code>R/fsl_helper_functions.R</code></a></small>
       <div class="d-none name"><code>combine_feat_l3_to_afni.Rd</code></div>
     </div>
 
@@ -54,7 +54,10 @@
 
 <dl><dt id="arg-gpa">gpa<a class="anchor" aria-label="anchor" href="#arg-gpa"></a></dt>
 <dd><p>a glm_pipeline_arguments object having a populated l3_model_setup field. The L3 analyses should also
-be complete (i.e., after run_glm_pipeline).</p></dd>
+be complete (i.e., after run_glm_pipeline). If cleanup stopped before
+saving the model tables, load <code>run_pipeline_cache_fsl.RData</code> from
+<code>gpa$batch_run$batch_directory</code> into a separate environment. Verify
+the sequence ID and completed L3 outputs before using its <code>gpa</code>.</p></dd>
 
 
 <dt id="arg-feat-l-combined-filename">feat_l3_combined_filename<a class="anchor" aria-label="anchor" href="#arg-feat-l-combined-filename"></a></dt>

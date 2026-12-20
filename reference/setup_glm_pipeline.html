@@ -30,7 +30,7 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Main worker function for setting up an analysis pipeline</h1>
-      <small class="dont-index">Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/0.5-2/R/setup_glm_pipeline.R" class="external-link"><code>R/setup_glm_pipeline.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/HallquistLab/fmri.pipeline/blob/master/R/setup_glm_pipeline.R" class="external-link"><code>R/setup_glm_pipeline.R</code></a></small>
       <div class="d-none name"><code>setup_glm_pipeline.Rd</code></div>
     </div>
 
@@ -222,6 +222,8 @@ The default AFNI estimator is REML. Configure SPM with your local installation p
 
 <dt id="arg-parallel">parallel<a class="anchor" aria-label="anchor" href="#arg-parallel"></a></dt>
 <dd><p>Parallelization, scheduler, and compute environment settings.
+Set <code>parallel$cleanup_time</code> to the scheduler time limit for merging
+backend results and refreshing job status (default <code>"2:00:00"</code>).
 Supply shell commands in <code>parallel$compute_environment</code> or use
 <code><a href="setup_compute_environment.html">setup_compute_environment</a></code> after creating the analysis object.</p></dd>
 

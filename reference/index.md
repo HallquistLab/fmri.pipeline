@@ -39,8 +39,7 @@
   : Interactive function to build an l3 model specification for
   setup_glm_pipeline
 - [`cleanup_glm_pipeline()`](https://hallquistlab.github.io/fmri.pipeline/reference/cleanup_glm_pipeline.md)
-  : helper function to refresh l3 model status and save gpa object from
-  batch pipeline back to its cache
+  : Save merged model setups and refresh pipeline status
 - [`cluster_job_submit()`](https://hallquistlab.github.io/fmri.pipeline/reference/cluster_job_submit.md)
   : This function submits a single script to a high-performance cluster
   using a scheduler (Slurm or TORQUE). It accepts a vector of arguments

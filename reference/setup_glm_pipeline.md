@@ -215,8 +215,10 @@ setup_glm_pipeline(
 
 - parallel:
 
-  Parallelization, scheduler, and compute environment settings. Supply
-  shell commands in `parallel$compute_environment` or use
+  Parallelization, scheduler, and compute environment settings. Set
+  `parallel$cleanup_time` to the scheduler time limit for merging
+  backend results and refreshing job status (default `"2:00:00"`).
+  Supply shell commands in `parallel$compute_environment` or use
   [`setup_compute_environment`](https://hallquistlab.github.io/fmri.pipeline/reference/setup_compute_environment.md)
   after creating the analysis object.
 

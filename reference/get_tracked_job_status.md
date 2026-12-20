@@ -10,7 +10,8 @@ get_tracked_job_status(
   return_children = FALSE,
   return_parent = FALSE,
   sequence_id = NULL,
-  sqlite_db
+  sqlite_db,
+  reconcile = nzchar(Sys.which("sacct"))
 )
 ```
 
@@ -18,7 +19,7 @@ get_tracked_job_status(
 
 - job_id:
 
-  The job id for which to retreive the status
+  The job id for which to retrieve the status
 
 - return_children:
 
@@ -36,6 +37,13 @@ get_tracked_job_status(
 - sqlite_db:
 
   Character string of sqlite database
+
+- reconcile:
+
+  When `sacct` is available, check queued and started Slurm jobs for
+  confirmed scheduler failures, including timeouts. Record these as
+  `FAILED` with the scheduler end time in SQLite. Set to `FALSE` for a
+  read-only query without contacting Slurm.
 
 ## Value
 

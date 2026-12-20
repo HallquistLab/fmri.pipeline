@@ -1,7 +1,10 @@
-# helper function to refresh l3 model status and save gpa object from batch pipeline back to its cache
+# Save merged model setups and refresh pipeline status
 
-helper function to refresh l3 model status and save gpa object from
-batch pipeline back to its cache
+Cleanup atomically saves the merged GPA to
+`gpa$output_locations$object_cache` before scanning outputs and again
+after all three levels have refreshed. If cleanup stops during a scan,
+the saved model tables are available but their status fields may still
+reflect the backend jobs' last updates.
 
 ## Usage
 
