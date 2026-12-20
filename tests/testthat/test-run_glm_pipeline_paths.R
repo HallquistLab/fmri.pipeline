@@ -69,6 +69,12 @@ make_model_list <- function(l1 = NULL, l2 = NULL, l3 = NULL) {
   )
 }
 
+test_that("invalid cleanup time fails before any submission", {
+  gpa <- create_mock_gpa()
+  gpa$parallel$cleanup_time <- "two hours"
+  expect_error(run_glm_pipeline(gpa), "cleanup_time")
+})
+
 test_that("a submission-host warning leaves the required job check in place on reruns", {
   skip_on_os("windows")
   gpa <- create_mock_gpa(include_l1_models = TRUE)
@@ -89,6 +95,8 @@ test_that("a submission-host warning leaves the required job check in place on r
   )
 
   jobs <- flatten_jobs(store$joblist)
+  cleanup <- Filter(function(job) job$job_name == "cleanup_glm", jobs)
+  expect_identical(cleanup[[1L]]$wall_time, "2:00:00")
   first <- jobs[[1L]]
   history <- jsonlite::read_json(gpa$output_locations$project_config_json, simplifyVector = TRUE)$batch_history
   expect_false(history[[1L]]$job_sequence$finalize)
@@ -128,6 +136,7 @@ test_that("L1 none + L3 requested waits for split_backend_caches", {
     l3_setup_run_time = "0:10:00",
     fsl = list(l1_feat_alljobs_time = "0:10:00")
   ))
+  gpa$parallel$cleanup_time <- "4:15:00"
   gpa$parallel$compute_environment <- list(r = "load-site-r", fsl = "load-site-fsl", afni = "load-site-afni")
   gpa$glm_backend_specs <- make_test_backend_specs()
 
@@ -143,6 +152,8 @@ test_that("L1 none + L3 requested waits for split_backend_caches", {
   jobs <- flatten_jobs(store$joblist)
   expect_true(length(jobs) > 0L, info = "No jobs were captured; check backend resolution and mock binding setup.")
   finalize_job <- jobs[[which(vapply(jobs, function(j) j$job_name == "finalize_configuration", logical(1)))]]
+  cleanup <- Filter(function(job) job$job_name == "cleanup_glm", jobs)
+  expect_identical(cleanup[[1L]]$wall_time, "4:15:00")
   expect_identical(finalize_job$batch_code, c("set -e", "load-site-fsl", "load-site-r"))
   split_job <- jobs[vapply(jobs, function(j) j$job_name == "split_backend_caches", logical(1))]
   l3_job <- jobs[vapply(jobs, function(j) j$job_name == "setup_run_l3_fsl", logical(1))]

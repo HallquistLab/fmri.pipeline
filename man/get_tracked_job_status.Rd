@@ -9,11 +9,12 @@ get_tracked_job_status(
   return_children = FALSE,
   return_parent = FALSE,
   sequence_id = NULL,
-  sqlite_db
+  sqlite_db,
+  reconcile = nzchar(Sys.which("sacct"))
 )
 }
 \arguments{
-\item{job_id}{The job id for which to retreive the status}
+\item{job_id}{The job id for which to retrieve the status}
 
 \item{return_children}{Return child jobs of this job}
 
@@ -22,6 +23,11 @@ get_tracked_job_status(
 \item{sequence_id}{Alternatively return all jobs with sequence ID; cannot specify both job ID and sequence ID}
 
 \item{sqlite_db}{Character string of sqlite database}
+
+\item{reconcile}{When \code{sacct} is available, check queued and started
+Slurm jobs for confirmed scheduler failures, including timeouts. Record
+these as \code{FAILED} with the scheduler end time in SQLite. Set to
+\code{FALSE} for a read-only query without contacting Slurm.}
 }
 \value{
 An R data.frame version of the tracking database
